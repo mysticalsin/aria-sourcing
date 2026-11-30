@@ -1,51 +1,44 @@
 ---
 project: MSourcing / ARIA
-shift: 472
+shift: 473
 agent: claude-code
-updated: 2026-11-26
-status: odoo-merged-into-mbe-branch-behind-ODOO_ENABLED
+updated: 2026-11-30
+status: linkedin-bridge-on-for-3010-demo-stack
 ---
 
-# Handoff - Shift 472
+# Handoff - Shift 473
 
 ## Current state
 
-- Branch `mbe-branch` checked out. `odoo` was fast-forwarded into it (no
-  merge commit) at 931e5bba (ODOO_ENABLED switch), then deleted (local and
-  origin, 0 commits outside mbe-branch). Older remote branches with "odoo"
-  in their name (cursor/*, twa-odoo, cleanup/*) are other tools' work,
-  untouched.
-- mbe-branch now carries: the Odoo integration (ADR 0003, migrations 0010 and
-  0011), scoring model 2 + contact-floor switch (STATE_VERSION 22 rescore),
-  intake "Nice to have:" line, AI provider refusal reason, idle workspace
-  pull.
-- `ODOO_ENABLED` is not set in `.env.local` or `.env` on this Mac: the
-  owner's stack (:3000, `aria-sourcing-app:local`, not rebuilt this shift)
-  will run with Odoo off once rebuilt from mbe-branch. Its bootstrap will
-  then apply migrations 0010/0011 (new empty, service-role-only tables).
-- Gate green at 931e5bba in `aria-gate:local`: eslint on changed files,
-  typecheck, typecheck:tests, npm test (0 failures).
-- :3010 demo stack rebuilt at 931e5bba with `ODOO_ENABLED=true`: Settings >
-  Odoo shows "Connected to Odoo 20.0", database aria (Playwright check).
-  Odoo 20 on :8069 unchanged.
+- Branch `mbe-branch` at f5c3ddc7 (no code change this shift). Gate last
+  green at 931e5bba (shift 472).
+- LinkedIn bridge (`LINKEDIN_BRIDGE_ENABLED`, read at request time by
+  `linkedInBridgeEnabled()` in `src/lib/linkedin-bridge/policy.ts`) is ON on
+  both local stacks:
+  - :3000 owner stack (`aria-sourcing-app:local`, up since ~2026-11-20, not
+    rebuilt from mbe-branch yet): from `.env.local`, which also sets
+    `AGENTS_ENABLED=true` and `AGENTS_LINKEDIN_ALLOWLIST` (Tony only).
+  - :3010 demo stack (`aria-odoo-e2e`, image `aria-odoo-e2e-app:local` at
+    931e5bba): from its compose override, next to `ODOO_ENABLED=true`.
+    Container recreated 2026-11-30 (`up -d --no-deps --no-build app`, no
+    other env value changed: checked by hash). No `AGENTS_ENABLED` there.
+- Checks 2026-11-30 on :3010: `/api/linkedin/account` 401 without session
+  (was 404 `linkedin_bridge_disabled`); signed in as admin@aria.local it
+  returns 200 `{"paired":false}`; Settings > LinkedIn (section 20) shows
+  "Connect your LinkedIn" (Playwright). Odoo still on
+  (`/api/integrations/odoo/config` 401 without session).
+- No ngrok tunnel is running. `.demo-accounts.local.md` (untracked, holds
+  demo passwords: do NOT commit) points to an ngrok URL from 2026-11-17;
+  `scripts/demo-accounts.mjs` it mentions is not on mbe-branch.
 
 ## Done this shift
 
-- Owner (FR): bring the odoo fixes into mbe-branch without losing the odoo
-  branch. Analysis: mbe-branch had not moved (odoo = mbe-branch + 15
-  commits); only 4 commits were non-Odoo fixes and b1455f82 did not
-  cherry-pick alone (depends on the "Required skills:" parser of 1d6d914f).
-  Owner chose: merge + a switch to turn Odoo off.
-- 931e5bba feat(odoo): ODOO_ENABLED server switch, off by default.
-  Server: `feature.ts`, `odooDisabledResponse()` in authority.ts, webhook
-  guard. UI: `useOdooEnabled()` + shared `/config` read in
-  `src/components/odoo/use-odoo.ts`; settings accordion helpers take
-  `hidden`; section 21 hidden, deep link `#odoo` falls back to section 04,
-  ArrowDown skips it. Docs: docs/odoo.md, .env.local.example.
-- Checked on the built image: switch off -> `/config` and `/jobs` 404
-  `odoo_disabled`, webhook bare 404; switch on -> 401 without a session.
-  Browser (:3010, Odoo answers forced to the off response): Settings shows
-  sections 20 and 04 only, `#odoo` opens 04, ArrowDown from 20 lands on 04.
+- Owner (FR): "the aria app has the bridge disabled, make it work:
+  LINKEDIN_BRIDGE_ENABLED=true". Cause: the :3010 override uses
+  `env_file: !reset []` (keeps `.env.local` keys out), so the flag set in
+  `.env.local` never reached that container. Added
+  `LINKEDIN_BRIDGE_ENABLED: "true"` to the override's app environment and
+  recreated the app container only.
 
 ## Blockers
 
@@ -53,12 +46,18 @@ status: odoo-merged-into-mbe-branch-behind-ODOO_ENABLED
 
 ## Next steps
 
-1. Owner: rebuild his :3000 stack from mbe-branch when convenient to get the
+1. Owner, to pair Chrome with :3010: the extension holds ONE ARIA address
+   and ONE token (`ariaUrl`/`token` in `extensions/linkedin-bridge/background.js`;
+   one-click pairing is refused from any other origin). Set the address to
+   `http://localhost:3010` in the extension popup, then Settings > LinkedIn >
+   Connect. This unpairs the extension from :3000 until it is switched back
+   and re-paired there.
+2. Owner: rebuild his :3000 stack from mbe-branch when convenient to get the
    new scoring and the fixes (Odoo stays off there).
-2. Owner: look at the new scores; tune `UNKNOWN_SCORE` (50) or the weights.
-3. Owner: autopilot threshold vs. scoring model 2 (unverified profiles can
+3. Owner: look at the new scores; tune `UNKNOWN_SCORE` (50) or the weights.
+4. Owner: autopilot threshold vs. scoring model 2 (unverified profiles can
    now reach ~75, above the default minimum 70).
-4. Carried over: ADR 0003 review, DPO on the Odoo erasure rule, IT
+5. Carried over: ADR 0003 review, DPO on the Odoo erasure rule, IT
    prerequisites, remaining Odoo follow-ups (.scratch/odoo-integration/spec.md).
 
 ## Decisions made (don't relitigate)
@@ -164,11 +163,14 @@ status: odoo-merged-into-mbe-branch-behind-ODOO_ENABLED
   go through `requireOdooUser` or check `odooEnabled()` themselves.
 - `tests/odoo-integration.mts` sets `process.env.ODOO_ENABLED = "true"` before
   its route imports; the disabled test turns it off and back on.
-- :3010 demo stack override (with `ODOO_ENABLED: "true"`) now lives in a
-  session scratchpad under /private/tmp (lost on reboot): image
-  `aria-odoo-e2e-app:local`, `env_file: !reset []`, `ODOO_ENABLED`,
-  `ODOO_ALLOW_HTTP`, throwaway `DATA_ENCRYPTION_KEY`. Recreate it from this
-  list if missing. A bare `docker run` of the app image needs the build's
+- :3010 demo stack override lives in a session scratchpad under /private/tmp
+  (lost on reboot): `.../5fc1beb2-cd28-4b22-a40d-d6e0f3d8dcac/scratchpad/e2e/override.yml`.
+  Contents: image `aria-odoo-e2e-app:local` (app and agents),
+  `env_file: !reset []`, `ODOO_ENABLED`, `ODOO_ALLOW_HTTP`,
+  `LINKEDIN_BRIDGE_ENABLED` (all "true"), throwaway `DATA_ENCRYPTION_KEY`.
+  Recreate it from this list if missing; because of the `env_file` reset,
+  any flag meant for :3010 must go in this file, not `.env.local`. Apply with
+  `API_PORT=54331 APP_PORT=3010 DB_HOST_PORT=54332 docker compose -p aria-odoo-e2e -f docker-compose.yml -f <override> up -d --no-deps --no-build app`. A bare `docker run` of the app image needs the build's
   `NEXT_PUBLIC_*` values and `ARIA_LOCAL_DEMO=true`
   (`scripts/container-runtime.mjs`).
 
