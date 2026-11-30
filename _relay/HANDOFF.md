@@ -31,7 +31,11 @@ status: working-app-is-3010-bridge-and-odoo-on
   wrong token -> 401; test pairing deleted after. Odoo on
   (`/api/integrations/odoo/config` 401 without session).
 - :3000 (project `aria-sourcing`, `aria-sourcing-app:local`, older image,
-  admin password = `DEMO_ADMIN_PASSWORD` from `.env`) left running untouched.
+  admin password = `DEMO_ADMIN_PASSWORD` from `.env`): app and agents
+  containers STOPPED 2026-11-30 at the owner's request (`docker stop`,
+  restart policy unless-stopped, so they stay down after a reboot; restart
+  with `docker start aria-sourcing-app-1 aria-sourcing-agents-1`). Its db,
+  auth, rest and gateway (:54321/:54322) still run; nothing else uses them.
   It holds the owner's real data and his paired LinkedIn account (extension
   0.3.0, last seen 2026-11-30 15:16 UTC). No autopilot rows, outbox 8 sent /
   0 queued, so nothing waits to go out if the extension comes back to it.
@@ -83,9 +87,9 @@ status: working-app-is-3010-bridge-and-odoo-on
 ## Decisions made (don't relitigate)
 
 - Owner 2026-11-30 (shift 473): for now, work only on the :3010 app
-  (`aria-odoo-e2e`, Odoo + LinkedIn bridge on). :3000 is left as is (not
-  rebuilt, not stopped); the shift-472 step "rebuild :3000 from mbe-branch"
-  is on hold.
+  (`aria-odoo-e2e`, Odoo + LinkedIn bridge on). :3000 app and agents are
+  stopped (owner, same day), data kept; the shift-472 step "rebuild :3000
+  from mbe-branch" is on hold.
 - Owner 2026-11-26 (shift 472): `odoo` merged into mbe-branch (fast-forward)
   with the `ODOO_ENABLED` server switch, OFF by default, while the choice of
   Odoo is still open. Odoo work now happens on mbe-branch. The `odoo` branch
