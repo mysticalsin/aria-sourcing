@@ -3,42 +3,56 @@ project: MSourcing / ARIA
 shift: 473
 agent: claude-code
 updated: 2026-11-30
-status: linkedin-bridge-on-for-3010-demo-stack
+status: working-app-is-3010-bridge-and-odoo-on
 ---
 
 # Handoff - Shift 473
 
 ## Current state
 
-- Branch `mbe-branch` at f5c3ddc7 (no code change this shift). Gate last
-  green at 931e5bba (shift 472).
-- LinkedIn bridge (`LINKEDIN_BRIDGE_ENABLED`, read at request time by
-  `linkedInBridgeEnabled()` in `src/lib/linkedin-bridge/policy.ts`) is ON on
-  both local stacks:
-  - :3000 owner stack (`aria-sourcing-app:local`, up since ~2026-11-20, not
-    rebuilt from mbe-branch yet): from `.env.local`, which also sets
-    `AGENTS_ENABLED=true` and `AGENTS_LINKEDIN_ALLOWLIST` (Tony only).
-  - :3010 demo stack (`aria-odoo-e2e`, image `aria-odoo-e2e-app:local` at
-    931e5bba): from its compose override, next to `ODOO_ENABLED=true`.
-    Container recreated 2026-11-30 (`up -d --no-deps --no-build app`, no
-    other env value changed: checked by hash). No `AGENTS_ENABLED` there.
+- Owner 2026-11-30: work happens on the :3010 app only, for now (see
+  Decisions). Branch `mbe-branch`; code unchanged since 931e5bba (later
+  commits are docs/.gitignore).
+- :3010 = compose project `aria-odoo-e2e`, image `aria-odoo-e2e-app:local`
+  built at 931e5bba, API :54331, DB :54332. Its override is now durable and
+  gitignored: `docker-compose.3010.local.yml` at the repo root (was in a
+  /private/tmp scratchpad). App env from it: `ODOO_ENABLED`,
+  `ODOO_ALLOW_HTTP`, `LINKEDIN_BRIDGE_ENABLED` (all "true"),
+  `AI_DAILY_BUDGET_USD=20` (copied from `.env.local`), throwaway
+  `DATA_ENCRYPTION_KEY` (the saved Odoo key depends on it: never change it).
+  `env_file: !reset []`, so `.env.local` does NOT reach :3010.
+  Admin login: the compose default (docker-compose.yml `demo_admin_pw`).
+  No agents container and no `AGENTS_ENABLED` on :3010: the campaign
+  autopilot cannot run there.
 - Checks 2026-11-30 on :3010: `/api/linkedin/account` 401 without session
-  (was 404 `linkedin_bridge_disabled`); signed in as admin@aria.local it
-  returns 200 `{"paired":false}`; Settings > LinkedIn (section 20) shows
-  "Connect your LinkedIn" (Playwright). Odoo still on
+  (was 404 `linkedin_bridge_disabled`), 200 `{"paired":false}` signed in;
+  Settings > LinkedIn shows "Connect your LinkedIn" (Playwright). Simulated
+  extension: pair -> token, poll with it -> 400 validation (token accepted),
+  wrong token -> 401; test pairing deleted after. Odoo on
   (`/api/integrations/odoo/config` 401 without session).
-- No ngrok tunnel is running. `.demo-accounts.local.md` (untracked, holds
-  demo passwords: do NOT commit) points to an ngrok URL from 2026-11-17;
-  `scripts/demo-accounts.mjs` it mentions is not on mbe-branch.
+- :3000 (project `aria-sourcing`, `aria-sourcing-app:local`, older image,
+  admin password = `DEMO_ADMIN_PASSWORD` from `.env`) left running untouched.
+  It holds the owner's real data and his paired LinkedIn account (extension
+  0.3.0, last seen 2026-11-30 15:16 UTC). No autopilot rows, outbox 8 sent /
+  0 queued, so nothing waits to go out if the extension comes back to it.
+- No ngrok tunnel running. `.demo-accounts.local.md` (untracked, NOT
+  gitignored, holds demo credentials: do NOT commit) points to an ngrok URL
+  from 2026-11-17.
 
 ## Done this shift
 
-- Owner (FR): "the aria app has the bridge disabled, make it work:
-  LINKEDIN_BRIDGE_ENABLED=true". Cause: the :3010 override uses
-  `env_file: !reset []` (keeps `.env.local` keys out), so the flag set in
-  `.env.local` never reached that container. Added
-  `LINKEDIN_BRIDGE_ENABLED: "true"` to the override's app environment and
-  recreated the app container only.
+- Owner (FR): "the bridge is disabled, make it work". Cause: the :3010
+  override resets `env_file`, so `LINKEDIN_BRIDGE_ENABLED` from `.env.local`
+  never reached it. Flag added to the override, app container recreated
+  (`--no-deps --no-build`; other env values checked unchanged by hash).
+- Owner: "the bridge no longer connects to localhost:3010". Server side fine
+  (simulation above). Cause: the Chrome extension is still set to
+  http://localhost:3000; it ignores ARIA pages on any other origin
+  (`page-status`/`pair` need `fromAria`), so :3010 shows "Install the ARIA
+  extension". Owner told how to switch (Next steps 1).
+- Owner: "for now we only work on the :3010 app". Override moved to
+  `docker-compose.3010.local.yml` (`.gitignore`: `/docker-compose.*.local.yml`),
+  `AI_DAILY_BUDGET_USD=20` added, app recreated from it.
 
 ## Blockers
 
@@ -46,22 +60,32 @@ status: linkedin-bridge-on-for-3010-demo-stack
 
 ## Next steps
 
-1. Owner, to pair Chrome with :3010: the extension holds ONE ARIA address
-   and ONE token (`ariaUrl`/`token` in `extensions/linkedin-bridge/background.js`;
-   one-click pairing is refused from any other origin). Set the address to
-   `http://localhost:3010` in the extension popup, then Settings > LinkedIn >
-   Connect. This unpairs the extension from :3000 until it is switched back
-   and re-paired there.
-2. Owner: rebuild his :3000 stack from mbe-branch when convenient to get the
-   new scoring and the fixes (Odoo stays off there).
-3. Owner: look at the new scores; tune `UNKNOWN_SCORE` (50) or the weights.
-4. Owner: autopilot threshold vs. scoring model 2 (unverified profiles can
+1. Owner, Chrome: extension popup > Settings > ARIA address
+   `http://localhost:3010`, EMPTY the Pairing code field (it still holds the
+   :3000 code), Save; reload http://localhost:3010/settings#linkedin and click
+   "Connect in one click". If the page still says "Install the ARIA
+   extension", reload the extension in chrome://extensions, then the page.
+2. Optional UX fix offered to the owner, not started: when the extension is
+   set to another ARIA address, tell the page so instead of showing
+   "Install the ARIA extension" (background.js `page-status` + settings panel).
+3. If the owner wants the autopilot on :3010: add `AGENTS_ENABLED` and
+   `AGENTS_LINKEDIN_ALLOWLIST` (Tony only, as in `.env.local`) to the
+   override and start the agents service with image `aria-odoo-e2e-app:local`.
+   Not done: it can contact real people, wait for the owner to ask.
+4. Rebuilding :3010 after a code change: build `aria-odoo-e2e-app:local` only
+   (never `aria-sourcing-app:local`), same project/ports/override.
+5. Owner: look at the new scores; tune `UNKNOWN_SCORE` (50) or the weights.
+6. Owner: autopilot threshold vs. scoring model 2 (unverified profiles can
    now reach ~75, above the default minimum 70).
-5. Carried over: ADR 0003 review, DPO on the Odoo erasure rule, IT
+7. Carried over: ADR 0003 review, DPO on the Odoo erasure rule, IT
    prerequisites, remaining Odoo follow-ups (.scratch/odoo-integration/spec.md).
 
 ## Decisions made (don't relitigate)
 
+- Owner 2026-11-30 (shift 473): for now, work only on the :3010 app
+  (`aria-odoo-e2e`, Odoo + LinkedIn bridge on). :3000 is left as is (not
+  rebuilt, not stopped); the shift-472 step "rebuild :3000 from mbe-branch"
+  is on hold.
 - Owner 2026-11-26 (shift 472): `odoo` merged into mbe-branch (fast-forward)
   with the `ODOO_ENABLED` server switch, OFF by default, while the choice of
   Odoo is still open. Odoo work now happens on mbe-branch. The `odoo` branch
@@ -163,14 +187,13 @@ status: linkedin-bridge-on-for-3010-demo-stack
   go through `requireOdooUser` or check `odooEnabled()` themselves.
 - `tests/odoo-integration.mts` sets `process.env.ODOO_ENABLED = "true"` before
   its route imports; the disabled test turns it off and back on.
-- :3010 demo stack override lives in a session scratchpad under /private/tmp
-  (lost on reboot): `.../5fc1beb2-cd28-4b22-a40d-d6e0f3d8dcac/scratchpad/e2e/override.yml`.
-  Contents: image `aria-odoo-e2e-app:local` (app and agents),
-  `env_file: !reset []`, `ODOO_ENABLED`, `ODOO_ALLOW_HTTP`,
-  `LINKEDIN_BRIDGE_ENABLED` (all "true"), throwaway `DATA_ENCRYPTION_KEY`.
-  Recreate it from this list if missing; because of the `env_file` reset,
-  any flag meant for :3010 must go in this file, not `.env.local`. Apply with
-  `API_PORT=54331 APP_PORT=3010 DB_HOST_PORT=54332 docker compose -p aria-odoo-e2e -f docker-compose.yml -f <override> up -d --no-deps --no-build app`. A bare `docker run` of the app image needs the build's
+- :3010 override = `docker-compose.3010.local.yml` (repo root, gitignored,
+  machine-local; the old /private/tmp copy is stale). Because of its
+  `env_file: !reset []`, any flag meant for :3010 goes in this file, not
+  `.env.local`. Apply with
+  `API_PORT=54331 APP_PORT=3010 DB_HOST_PORT=54332 docker compose -p aria-odoo-e2e -f docker-compose.yml -f docker-compose.3010.local.yml up -d --no-deps --no-build app`
+  (in zsh, do not put the compose command in a variable: no word splitting).
+  A bare `docker run` of the app image needs the build's
   `NEXT_PUBLIC_*` values and `ARIA_LOCAL_DEMO=true`
   (`scripts/container-runtime.mjs`).
 
