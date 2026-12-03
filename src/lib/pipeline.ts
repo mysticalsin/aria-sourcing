@@ -5,6 +5,7 @@
    ========================================================================== */
 
 import type { Campaign, CandidateStage, Candidate } from "./types";
+import { compareForOutreach } from "./sourcing/job-seeking";
 
 export type PipelineStageKey =
   | "sourced"
@@ -49,7 +50,7 @@ export type StageBuckets = Record<PipelineStageKey, Candidate[]>;
 
 export interface PipelineRow {
   campaign: Campaign;
-  /** Candidates per column, best match first. */
+  /** Candidates per column: open to work first, then best match. */
   buckets: StageBuckets;
   /** Everyone not in "out". */
   inProgress: number;
@@ -63,7 +64,7 @@ function emptyBuckets(): StageBuckets {
 export function bucketCandidates(candidates: readonly Candidate[]): StageBuckets {
   const buckets = emptyBuckets();
   for (const c of candidates) buckets[pipelineStageFor(c.stage)].push(c);
-  for (const list of Object.values(buckets)) list.sort((a, b) => b.matchScore - a.matchScore);
+  for (const list of Object.values(buckets)) list.sort(compareForOutreach);
   return buckets;
 }
 

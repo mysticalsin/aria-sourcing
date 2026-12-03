@@ -336,6 +336,16 @@ export interface CandidateEnrichment {
   coverage: EnrichableField[]; // fields currently present
 }
 
+/** What the public profile says about a job search (sourcing/job-seeking.ts):
+ *  "seeking" = actively looking ("#OpenToWork", "En recherche d'emploi"),
+ *  "open" = open to offers. Absent = the profile does not say. */
+export type JobSeekingStatus = "seeking" | "open";
+export interface JobSeekingSignal {
+  status: JobSeekingStatus;
+  /** The headline segment or sentence that says it, as published. */
+  evidence: string;
+}
+
 export interface Candidate {
   id: string;
   campaignId: string;
@@ -378,6 +388,8 @@ export interface Candidate {
   matchScore: number;
   matchBreakdown: MatchBreakdownItem[];
   techStack: string[];
+  /** Read from the public profile text at sourcing time; never guessed. */
+  jobSeeking?: JobSeekingSignal;
   /** When a recruiter checked this candidate's skills against the profile
    *  ("Verify the profile"). From then on a brief skill missing from
    *  `techStack` counts as missing, not as not shown (scoring.ts). */

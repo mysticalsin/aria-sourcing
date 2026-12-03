@@ -11,6 +11,7 @@
    ========================================================================== */
 
 import type { Candidate, OutreachMessage } from "@/lib/types";
+import { compareForOutreach } from "@/lib/sourcing/job-seeking";
 import { isAgentTimeout, type AgentDefinition, type MissionPlan } from "./mission";
 
 export interface CampaignMissionDeps {
@@ -81,7 +82,7 @@ export function campaignLaunchPlan(
         dependsOn: ["source"],
         fanOut: (results) =>
           [...((results.source as Candidate[] | undefined) ?? [])]
-            .sort((a, b) => b.matchScore - a.matchScore)
+            .sort(compareForOutreach)
             .slice(0, maxDrafts),
         tolerateItemFailure: true,
       },

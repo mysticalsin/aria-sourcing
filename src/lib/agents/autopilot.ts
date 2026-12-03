@@ -17,6 +17,7 @@ import { candidateDraftBlocker } from "@/lib/candidate-review";
 import { isCandidateErasureTombstone } from "@/lib/candidate-privacy";
 import { publicIdFromProfileUrl } from "@/lib/linkedin-profile-url";
 import type { SourceChoice } from "@/lib/sourcing/unified-contract";
+import { compareForOutreach } from "@/lib/sourcing/job-seeking";
 
 /** LinkedIn's limit for a connection-invitation note. */
 export const INVITATION_NOTE_MAX = 300;
@@ -65,8 +66,10 @@ export function agentContactBlocker(candidate: Candidate, campaign: Campaign | u
 }
 
 /**
- * The best eligible candidates of a campaign, highest match score first,
- * at or above the threshold, skipping the ones the agent already picked.
+ * The best eligible candidates of a campaign at or above the threshold,
+ * skipping the ones the agent already picked: people whose profile says they
+ * are looking for a job first, then open to offers, then the rest; highest
+ * match score first within each group.
  */
 export function pickTopCandidates(
   state: WorkspaceState,
@@ -79,7 +82,7 @@ export function pickTopCandidates(
     .filter((c) => c.campaignId === campaignId && !options.exclude?.has(c.id))
     .filter((c) => c.matchScore >= options.minScore)
     .filter((c) => agentContactBlocker(c, campaign, state, options.allow ?? null) === null)
-    .sort((a, b) => b.matchScore - a.matchScore || a.createdAt.localeCompare(b.createdAt))
+    .sort((a, b) => compareForOutreach(a, b) || a.createdAt.localeCompare(b.createdAt))
     .slice(0, Math.max(0, options.count));
 }
 

@@ -128,14 +128,14 @@ test("a verified mismatch still scores low", () => {
 
 test("stored candidates scored by the old model are rescored when the workspace loads", () => {
   assert.equal(SCORING_MODEL, 2);
-  assert.equal(STATE_VERSION, 22);
+  assert.equal(STATE_VERSION, 23);
   const campaign = { ...seedCampaign, jobAnalysis: brief };
   const old = webLead({ id: "cand_old", campaignId: campaign.id, techStack: ["Python"], matchScore: 22, matchBreakdown: [], starRating: deriveStarRating(22, DEFAULT_STAR_THRESHOLDS) });
   const manualStar = { ...old, id: "cand_star", starRating: "A" as const };
   const orphan = webLead({ id: "cand_orphan", campaignId: "camp_gone", matchScore: 22 });
   const loaded = normalizeWorkspaceState({ ...seed, version: 21, campaigns: [campaign], candidates: [old, manualStar, orphan] });
   const [rescored, kept, untouched] = loaded.candidates;
-  assert.equal(loaded.version, 22);
+  assert.equal(loaded.version, STATE_VERSION);
   assert.equal(rescored!.matchScore, score(old).score);
   assert.ok(rescored!.matchScore > 40);
   assert.equal(rescored!.starRating, deriveStarRating(rescored!.matchScore, DEFAULT_STAR_THRESHOLDS), "a derived rating follows the new score");

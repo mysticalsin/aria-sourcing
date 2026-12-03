@@ -12,7 +12,8 @@ const { advanceUnifiedRun } = await import("../src/lib/sourcing/unified-run");
 // LinkedIn profiles come from Claude's web search (Apify was retired by the
 // owner on 2026-11-06); GitHub complements them.
 function fixture(steps?: SourceStep[]) {
-  const state = buildSeedState();
+  // A copy: one test edits the brief and the seed objects are shared.
+  const state = structuredClone(buildSeedState());
   const campaign = state.campaigns[0];
   campaign.status = "Sourcing";
   state.candidates = []; state.bookings = []; state.outreach = [];

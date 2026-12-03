@@ -42,7 +42,10 @@ ok("extractLead does not fabricate email", !("email" in lead));
 ok("extractLead does not fabricate location", !("location" in lead));
 
 const state = buildSeedState();
-const campaign = state.campaigns[0]!;
+// The search above is for a React engineer: a LinkedIn lead is kept only when
+// it shows the campaign's role (lead-relevance.ts).
+const seedCampaign = state.campaigns[0]!;
+const campaign = { ...seedCampaign, jobAnalysis: { ...seedCampaign.jobAnalysis, title: "Senior React Engineer" } };
 const mapped = mapWebSearchCandidates([lead], campaign, linkedInQuery, "LinkedIn", [], campaign.scoringWeights);
 const candidate = mapped.accepted[0];
 ok("mapWebSearchCandidates accepts the LinkedIn web lead", mapped.accepted.length === 1);

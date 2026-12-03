@@ -282,16 +282,17 @@ ok("email honestly blank (never fabricated)", w?.email === "");
 ok("candidate is scored", typeof w?.matchScore === "number");
 
 // LinkedIn leads populate linkedinUrl instead of sourceUrl, reusing existing dedupe.
+// (A LinkedIn lead must show the campaign's role to be kept: lead-relevance.ts.)
 const liResult = mapWebSearchCandidates(
-  [{ name: "Jane Doe", title: "Senior Product Designer", company: "Acme Corp", url: "https://www.linkedin.com/in/jane-doe-4471", snippet: "" }],
+  [{ name: "Jane Doe", title: campaign.jobAnalysis.title, company: "Acme Corp", url: "https://www.linkedin.com/in/jane-doe-4471", snippet: "" }],
   campaign,
-  "site:linkedin.com/in Senior Product Designer",
+  `site:linkedin.com/in ${campaign.jobAnalysis.title}`,
   "LinkedIn",
   [],
   W,
 );
 ok("LinkedIn lead sets linkedinUrl", liResult.accepted[0]?.linkedinUrl === "https://www.linkedin.com/in/jane-doe-4471");
-ok("LinkedIn lead leaves sourceUrl unset", liResult.accepted[0]?.sourceUrl === undefined);
+ok("LinkedIn lead leaves sourceUrl unset", liResult.accepted.length === 1 && liResult.accepted[0]?.sourceUrl === undefined);
 
 // --- dedupeCandidates: sourceUrl is a dedupe key (Dribbble/Behance/SO) ---
 const existingWithSourceUrl = [{ ...webResult.accepted[0]!, id: "existing_1" }];

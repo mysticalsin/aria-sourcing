@@ -5,6 +5,7 @@ import { evaluateNeedReadiness } from "@/lib/needs/readiness";
 import { mapGithubCandidates, mapWebSearchCandidates, type SourceResult } from "./candidate-mappers";
 import { extractLead, type SearchHit } from "./web-leads";
 import { canonicalLinkedInProfileUrl } from "./claude-web-search";
+import { compareForOutreach } from "./job-seeking";
 import { effectiveWeights } from "@/lib/skills";
 import { candidateProfileIdentity } from "@/lib/rules";
 import { campaignAllowsLiveSourcing } from "./campaign-lifecycle";
@@ -156,6 +157,11 @@ export async function advanceUnifiedRun(job: CampaignSourcingJob, repo: UnifiedR
     await finish((state, c) => {
       const mapped = mapWebSearchCandidates(leads, c, step.query, "LinkedIn", state.candidates, effectiveWeights(c.scoringWeights, state.skills));
       for (let i = 0; i < unsafe; i++) mapped.skipped.push({ name: "", reason: "Not a LinkedIn profile URL" });
+      // The search returns more than asked for (the role check drops some):
+      // keep the requested number, people looking for a job first.
+      const ranked = [...mapped.accepted].sort(compareForOutreach);
+      mapped.accepted = ranked.slice(0, step.limit);
+      for (const extra of ranked.slice(step.limit)) mapped.skipped.push({ name: extra.name, reason: "Beyond the requested number of profiles" });
       return mapped;
     });
     await repo.settle(step.providerRunId, true);

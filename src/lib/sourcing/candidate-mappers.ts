@@ -2,6 +2,8 @@ import { dedupeCandidates } from "@/lib/rules";
 import { scoreCandidate } from "@/lib/scoring";
 import type { GithubUser } from "@/lib/sourcing/github-identity";
 import { skillsObservedIn } from "@/lib/sourcing/skill-evidence";
+import { jobSeekingField } from "@/lib/sourcing/job-seeking";
+import { linkedInLeadRelevance } from "@/lib/sourcing/lead-relevance";
 import type { WebLead, WebSearchPlatform } from "@/lib/sourcing/web-leads";
 import type { Campaign, Candidate, ScoringWeights } from "@/lib/types";
 import type { CandidateDedupeIdentity } from "@/lib/rules";
@@ -51,6 +53,7 @@ export function mapGithubCandidates(
       matchScore: 0,
       matchBreakdown: [],
       techStack,
+      ...jobSeekingField(bio),
       yearsExperience: null,
       companyStageExperience: [],
       industryExperience: [],
@@ -86,7 +89,15 @@ export function mapWebSearchCandidates(
 ): SourceResult {
   const jd = campaign.jobAnalysis;
   const allSkills = [...jd.requiredSkills, ...jd.niceToHaveSkills];
-  const raw: Candidate[] = leads.map((lead) => {
+  // A LinkedIn result whose own text does not show the role (a recruiter, a
+  // student, another job, a bare name) is not a candidate (lead-relevance.ts).
+  const irrelevant: SourceResult["skipped"] = [];
+  const relevant = platform !== "LinkedIn" ? leads : leads.filter((lead) => {
+    const verdict = linkedInLeadRelevance(lead, jd);
+    if (!verdict.ok) irrelevant.push({ name: lead.name, reason: verdict.reason });
+    return verdict.ok;
+  });
+  const raw: Candidate[] = relevant.map((lead) => {
     // Only the brief's skills the public result text names (whole words).
     const techStack = skillsObservedIn(`${lead.title} ${lead.company} ${lead.snippet}`, allSkills);
     return {
@@ -108,6 +119,7 @@ export function mapWebSearchCandidates(
       matchScore: 0,
       matchBreakdown: [],
       techStack,
+      ...(lead.jobSeeking ? { jobSeeking: lead.jobSeeking } : {}),
       yearsExperience: null,
       companyStageExperience: [],
       industryExperience: [],
@@ -130,7 +142,8 @@ export function mapWebSearchCandidates(
     };
   });
 
-  return scoreAndDedupe(raw, campaign, existing, weights);
+  const result = scoreAndDedupe(raw, campaign, existing, weights);
+  return { accepted: result.accepted, skipped: [...irrelevant, ...result.skipped] };
 }
 
 function scoreAndDedupe(

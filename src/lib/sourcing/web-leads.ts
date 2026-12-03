@@ -8,7 +8,8 @@
 // or the profile URL slug when parsing fails — never fabricated. Email is always
 // blank; finding it is a separate enrichment step (same policy as GitHub sourcing).
 
-import type { SourcePlatform } from "@/lib/types";
+import type { JobSeekingSignal, SourcePlatform } from "@/lib/types";
+import { detectJobSeeking } from "./job-seeking";
 
 export interface SearchHit {
   title: string;
@@ -25,6 +26,8 @@ export interface WebLead {
   /** Only when the result text itself names a place ("Greater Paris
    *  Metropolitan Region", "Location: Lyon"); never guessed. */
   location?: string;
+  /** The result text says the person is looking for a job or open to offers. */
+  jobSeeking?: JobSeekingSignal;
 }
 
 /** Platforms real-sourced via a site:-scoped web search rather than a dedicated API. */
@@ -97,10 +100,12 @@ function looksLikeSlug(s: string): boolean {
  */
 export function extractLead(hit: SearchHit, platform: WebSearchPlatform): WebLead {
   const cleanedTitle = hit.title.replace(TITLE_SUFFIX_PATTERNS[platform], "").trim();
+  // "#OpenToWork" / "En recherche active" segments say the person is looking;
+  // they are neither a title nor a company (the signal is kept below).
   const parts = cleanedTitle
     .split(/\s+-\s+/)
-    .map((p) => p.trim())
-    .filter(Boolean);
+    .map((p) => p.replace(OPEN_TO_WORK_TAG, " ").replace(/\s+/g, " ").replace(/^[\s|·,]+|[\s|·,]+$/g, "").trim())
+    .filter((p, i) => Boolean(p) && (i === 0 || !isAvailabilityMarker(p)));
   // Common LinkedIn/profile title shape: "Name - Title - Company". Take what's there;
   // never invent a company or title the result text doesn't actually contain. When the
   // leading segment is itself a raw slug (search engine had no real title to show),
@@ -150,6 +155,8 @@ export function extractLead(hit: SearchHit, platform: WebSearchPlatform): WebLea
   if (!title) title = headlineFromSnippet(snippet);
   const lead: WebLead = { name, title, company, url: hit.url, snippet: snippet.slice(0, 300) };
   if (location) lead.location = location.slice(0, 120);
+  const jobSeeking = detectJobSeeking(`${hit.title.replace(TITLE_SUFFIX_PATTERNS[platform], "")} · ${snippet}`);
+  if (jobSeeking) lead.jobSeeking = jobSeeking;
   return lead;
 }
 
@@ -198,4 +205,12 @@ const JOB_TITLE_WORDS =
 
 function looksLikeJobTitle(text: string): boolean {
   return JOB_TITLE_WORDS.test(text);
+}
+
+const OPEN_TO_WORK_TAG = /#open ?(?:to|for) ?work\b/gi;
+
+/** A headline segment that only says the person is looking ("Open to work",
+ *  "En recherche d'emploi", "Looking for a new role"): no job title in it. */
+function isAvailabilityMarker(segment: string): boolean {
+  return segment.length <= 60 && !looksLikeJobTitle(segment) && detectJobSeeking(segment) !== null;
 }

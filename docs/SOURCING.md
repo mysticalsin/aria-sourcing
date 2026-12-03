@@ -180,6 +180,46 @@ A blank email is never treated as a dedupe key (`rules.ts:254-256`) — real sou
 profiles (GitHub, in particular) frequently have no public email, and two candidates
 with no email shouldn't collide on that absence.
 
+### LinkedIn result quality and job seekers (2026-12-03)
+
+Owner: "most profiles found do not match, and most are already employed; put
+the people looking for a job first, still write to the others".
+
+- **Searches.** Besides the reviewed query, Claude runs two job-seeker
+  searches built from the role title and location
+  (`jobSeekerQueries` in `claude-web-search.ts`): `"<title>" ("open to work" OR
+  "opentowork" OR "looking for new opportunities")` and the French
+  `"<title>" ("en recherche" OR "disponible immédiatement" OR "à l'écoute")`.
+  Both go through the sourcing query policy like any other search. The search
+  budget is 4 to 7 searches (`webSearchBudget`), and up to twice the requested
+  number of results come back (`webSearchHitCap`).
+- **Role check.** A LinkedIn result becomes a candidate only when its own text
+  (headline, company, the text Claude cited) shows the role
+  (`linkedInLeadRelevance` in `lead-relevance.ts`): the job title's words
+  (French and English forms count as one word: "Ingénieur Data" = "Data
+  Engineer"; all of one or two words, two of three, half of four or more), or
+  at least two required skills (one when the brief lists one). Recruiters and
+  students/interns are left out unless the role is one; a result showing only
+  a name and an employer is left out. Each exclusion is a skipped entry with
+  its reason. Other web platforms (Stack Overflow, Dribbble, Behance) are not
+  filtered: their result titles hold no headline.
+- **Job-seeking signal.** `detectJobSeeking` (`job-seeking.ts`) reads the
+  headline and snippet: `seeking` ("#OpenToWork", "En recherche d'emploi",
+  "Looking for a new role", "Disponible immédiatement"...) or `open` ("Open to
+  new opportunities", "À l'écoute du marché"). A negation ("not open to work",
+  "pas en recherche") cancels it; in a recruiter's or hiring text only the
+  unambiguous markers count. It is stored as `candidate.jobSeeking` with the
+  quoted words, shown as an "Open to work" / "Open to offers" badge (table,
+  drawer), cleared on erasure. Nothing found means "not stated", not
+  "employed". GitHub bios and the sourcing-agent path get the same reading;
+  stored candidates were read once at `STATE_VERSION` 23.
+- **Order.** `compareForOutreach`: looking for a job, then open to offers,
+  then the rest, best match first within each group. Used by the run (which
+  keeps the requested number), the Candidates page (default sort "Open to work
+  first", plus an Availability filter), the campaign candidate list, pipeline
+  columns, the campaign autopilot's picks and the draft fan-out. The score is
+  unchanged and the autopilot's minimum score still applies.
+
 ---
 
 ## 3. Signal-aware scoring

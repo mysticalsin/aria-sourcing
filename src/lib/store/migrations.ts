@@ -3,6 +3,7 @@ import { buildSeedState, defaultSettings, seedInterviewers, STATE_VERSION } from
 import { isCandidateErasureTombstone } from "../candidate-privacy";
 import { scoreCandidate } from "../scoring";
 import { effectiveWeights } from "../skills";
+import { jobSeekingField } from "../sourcing/job-seeking";
 import { DEFAULT_STAR_THRESHOLDS, deriveLeadSource, deriveStarRating } from "../tania";
 import type { Candidate, WorkspaceState } from "../types";
 import { demoStateAllowsCandidatePersistence } from "./demo-persistence";
@@ -76,6 +77,13 @@ export function migrateToCurrentVersion(parsed: WorkspaceState): WorkspaceState 
     const derivedBefore = c.starRating !== undefined && c.starRating === deriveStarRating(c.matchScore, starT);
     return { ...c, matchScore: score, matchBreakdown: breakdown, ...(derivedBefore ? { starRating: deriveStarRating(score, starT) } : {}) };
   };
+  // STATE_VERSION 23 — job-seeking signal (sourcing/job-seeking.ts): read once
+  // from the headline and search text already stored on each candidate.
+  const backfillJobSeeking = (parsed.version ?? 0) < 23;
+  const withJobSeeking = (c: Candidate): Candidate =>
+    !backfillJobSeeking || c.jobSeeking || c.provenance === "synthetic"
+      ? c
+      : { ...c, ...jobSeekingField(`${c.currentTitle ?? ""} · ${c.currentCompany ?? ""} · ${c.recentActivity ?? ""}`) };
   return {
     ...parsed,
     version: STATE_VERSION,
@@ -88,7 +96,7 @@ export function migrateToCurrentVersion(parsed: WorkspaceState): WorkspaceState 
     // erasure tombstone blocks workspace reimport"). No migration touches it.
     candidates: (parsed.candidates ?? []).map((c) => {
       if (isCandidateErasureTombstone(c)) return c;
-      const next = rescored(c);
+      const next = withJobSeeking(rescored(c));
       return {
         ...next,
         leadSource: next.leadSource ?? deriveLeadSource(next),

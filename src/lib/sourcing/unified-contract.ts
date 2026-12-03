@@ -41,8 +41,10 @@ export const SOURCE_LABELS: Record<StoredSource, string> = {
   LinkedIn: "LinkedIn via Apify (retired)",
 };
 /** Claude web searches allowed for one run: the reviewed query plus variants. */
+/** The reviewed query, two job-seeker searches (claude-web-search.ts) and a
+ *  few variants. */
 export function webSearchBudget(limit: number): number {
-  return Math.min(5, Math.max(2, Math.ceil(limit / 5) + 1));
+  return Math.min(7, Math.max(4, Math.ceil(limit / 5) + 3));
 }
 const SOURCE_ORDER: SourceChoice["source"][] = ["WebSearch", "GitHub"];
 export function orderedSteps(plan: SourceChoice[]): SourceStep[] {

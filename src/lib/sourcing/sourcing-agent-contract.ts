@@ -15,6 +15,7 @@ import {
   type SystemSettings,
 } from "@/lib/types";
 import { initialsFrom } from "@/lib/utils";
+import { jobSeekingField } from "@/lib/sourcing/job-seeking";
 
 export const SOURCING_AGENT_PROVIDERS = [
   "anthropic",
@@ -461,6 +462,8 @@ export function candidateFromSourcingAgentDto(
     matchScore: dto.matchScore,
     matchBreakdown: dto.matchBreakdown,
     techStack: [...dto.techStack],
+    // Re-read from the same public text the server mapped (job-seeking.ts).
+    ...jobSeekingField(`${dto.currentTitle} · ${dto.recentActivity}`),
     yearsExperience: null,
     companyStageExperience: [],
     industryExperience: [],

@@ -67,7 +67,8 @@ import { genId, isoDaysBefore, isoHoursBefore, round, SEED_NOW } from "./utils";
 // STATE_VERSION 20 - roadmap placeholder integration cards removed from stored workspaces.
 // STATE_VERSION 21 - the retired Apify cards are dropped too.
 // STATE_VERSION 22 - scoring model 2 (scoring.ts): stored candidates are rescored.
-export const STATE_VERSION = 22;
+// STATE_VERSION 23 - stored candidates get their job-seeking signal (sourcing/job-seeking.ts).
+export const STATE_VERSION = 23;
 
 /* ---- LLM config defaults ------------------------------------------------- */
 

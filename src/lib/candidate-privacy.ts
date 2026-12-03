@@ -32,6 +32,7 @@ export function anonymizeCandidateRecord(candidate: Candidate): Candidate {
     matchScore: 0,
     matchBreakdown: [],
     techStack: [],
+    jobSeeking: undefined,
     yearsExperience: null,
     companyStageExperience: [],
     industryExperience: [],

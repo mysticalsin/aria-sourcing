@@ -84,6 +84,27 @@ test("profiles come from search results, policy-failing searches are dropped and
   });
 });
 
+test("job-seeker searches are requested and people looking for a job rank first", async () => {
+  const done = reply({ stop_reason: "end_turn", usage: { input_tokens: 100, output_tokens: 10 }, content: [
+    { type: "server_tool_use", id: "s1", name: "web_search", input: { query: skill } },
+    { type: "web_search_tool_result", tool_use_id: "s1", content: [
+      { type: "web_search_result", url: "https://www.linkedin.com/in/cited-fixture", title: "Cited Fixture - Engineer - Acme | LinkedIn", encrypted_content: "e" },
+      { type: "web_search_result", url: "https://www.linkedin.com/in/open-fixture", title: "Open Fixture - Engineer | Open to new opportunities | LinkedIn", encrypted_content: "e" },
+      { type: "web_search_result", url: "https://www.linkedin.com/in/seeker-fixture", title: "Seeker Fixture - #OpenToWork - Engineer | LinkedIn", encrypted_content: "e" },
+    ] },
+    { type: "text", text: "Cited matches.", citations: [{ type: "web_search_result_location", url: "https://www.linkedin.com/in/cited-fixture", cited_text: `${skill} engineer`, encrypted_index: "i" }] },
+  ] });
+  await withFetch([done], async (calls) => {
+    const outcome = await searchLinkedInWithClaude(clearance(), "key", { query: skill, limit: 1, role: skill, location: "Paris", model: "claude-sonnet-5-5", queryAllowed: allowed });
+    assert.ok(outcome.ok);
+    // Twice the limit comes back: the role check that follows drops some.
+    assert.deepEqual(outcome.hits.map((h) => h.url), ["https://www.linkedin.com/in/seeker-fixture", "https://www.linkedin.com/in/open-fixture"]);
+    const prompt = JSON.parse(String(calls[0].init.body)).messages[0].content as string;
+    assert.match(prompt, /Job-seeker searches:\n- "[^"]+" \("open to work"/);
+    assert.match(prompt, /"en recherche"/);
+  });
+});
+
 test("a refused key and a network failure are reported, never retried", async () => {
   await withFetch([reply({ type: "error" }, 401)], async (calls) => {
     const outcome = await searchLinkedInWithClaude(clearance(), "bad-key", { query: skill, limit: 3, role: "", location: "", model: "claude-sonnet-5-5", queryAllowed: allowed });
@@ -146,7 +167,7 @@ function runFixture() {
     github: async () => [],
     webSearch: async (_c, query) => {
       searches++; assert.equal(query, skill);
-      return { ok: true, hits: [{ url: "https://www.linkedin.com/in/jane-fixture", title: "Jane Fixture - Data Engineer - Acme | LinkedIn", snippet: `Builds ${skill} services` }] };
+      return { ok: true, hits: [{ url: "https://www.linkedin.com/in/jane-fixture", title: "Jane Fixture - Backend Engineer - Acme | LinkedIn", snippet: `Builds ${skill} services` }] };
     },
   };
   return { ws, repo, providers, receipts, job: () => structuredClone(stored), searches: () => searches,
