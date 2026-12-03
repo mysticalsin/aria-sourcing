@@ -43,6 +43,7 @@ import { computeCoverage } from "@/lib/enrichment/merge";
 import { ENRICHMENT_PROVIDERS } from "@/lib/enrichment/registry";
 import { CandidateAvatar } from "@/components/candidates/candidate-avatar";
 import { ScoreBadge, SourceBadge } from "@/components/tania/badges";
+import { JobSeekingBadge } from "@/components/candidates/job-seeking-badge";
 import {
   deriveLeadSource,
   deriveStarRating,
@@ -1359,7 +1360,16 @@ export function CandidateDrawer({
                     Manual
                   </Badge>
                 )}
+                <JobSeekingBadge candidate={c} />
               </div>
+              {c.jobSeeking && (
+                <p className="text-sm text-ink-soft">
+                  {c.jobSeeking.status === "seeking"
+                    ? "Looking for a job, per the public profile: "
+                    : "Open to offers, per the public profile: "}
+                  <q className="italic">{c.jobSeeking.evidence}</q>
+                </p>
+              )}
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-muted">
                 {c.location && (
                   <span className="inline-flex items-center gap-1.5">

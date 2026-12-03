@@ -24,6 +24,7 @@ import { applyConfidentiality, hasOutreachPurpose } from "@/lib/confidential";
 import { CandidateAvatar } from "@/components/candidates/candidate-avatar";
 import { ProvenanceChip } from "@/components/candidates/consent-passport";
 import { LinkedInBadge } from "@/components/linkedin/linkedin-badge";
+import { JobSeekingBadge } from "@/components/candidates/job-seeking-badge";
 import { candidateReview } from "@/lib/candidate-review";
 import type { Candidate, ComplianceFlags } from "@/lib/types";
 import { Ban, Bookmark, Download, EyeOff, Lock, MailX, UserX, Users } from "lucide-react";
@@ -133,6 +134,7 @@ export function CandidateTable({
                 <Badge tone={toneForStage(c.stage)} size="sm" dot>
                   {c.stage}
                 </Badge>
+                <JobSeekingBadge candidate={c} />
                 <ProvenanceChip candidate={c} />
                 <LinkedInBadge candidateId={c.id} />
                 {activeFlags(c.complianceFlags).map((f) => (
@@ -267,6 +269,7 @@ export function CandidateTable({
                     with the basis in its tooltip. Demo provenance is shown once in
                     the top bar, not on every row. */}
                 <div className="flex items-center gap-1.5">
+                  <JobSeekingBadge candidate={c} />
                   <ProvenanceChip candidate={c} />
                   <LinkedInBadge candidateId={c.id} />
                   {c.vivier && (

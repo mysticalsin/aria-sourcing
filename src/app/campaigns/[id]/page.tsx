@@ -34,6 +34,7 @@ import { MetricCard } from "@/components/dashboard/metric-card";
 import { StagePipeline } from "@/components/shared/stage-pipeline";
 import { ActivityTimeline } from "@/components/shared/activity-timeline";
 import { CandidateTable } from "@/components/candidates/candidate-table";
+import { compareForOutreach } from "@/lib/sourcing/job-seeking";
 import { CandidateDrawer } from "@/components/candidates/candidate-drawer";
 import { AddCandidateButton } from "@/components/candidates/add-candidate-dialog";
 import { CampaignSourcingPanel } from "@/components/run/campaign-sourcing-panel";
@@ -474,11 +475,14 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
     return new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime();
   });
 
-  const filteredCandidates = candidates.filter((cand) => {
-    if (stageFilter !== "all" && cand.stage !== stageFilter) return false;
-    if (scoreFilter !== "all" && cand.matchScore < Number(scoreFilter)) return false;
-    return true;
-  });
+  // People whose profile says they are looking for a job first, then best match.
+  const filteredCandidates = candidates
+    .filter((cand) => {
+      if (stageFilter !== "all" && cand.stage !== stageFilter) return false;
+      if (scoreFilter !== "all" && cand.matchScore < Number(scoreFilter)) return false;
+      return true;
+    })
+    .sort(compareForOutreach);
 
   const weightTotal = Object.values(c.scoringWeights).reduce((a, b) => a + b, 0) || 1;
 

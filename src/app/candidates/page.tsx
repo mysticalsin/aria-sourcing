@@ -23,6 +23,7 @@ import { useActions, useActiveCampaign, useCandidates, useHydrated } from "@/lib
 import { corpusServerReadEnabled, supabaseEnabled } from "@/lib/supabase/config";
 import { CANDIDATE_STAGES, SOURCE_PLATFORMS, type Candidate, type CandidateStage } from "@/lib/types";
 import { cn, pluralize } from "@/lib/utils";
+import { availabilityRank, compareForOutreach } from "@/lib/sourcing/job-seeking";
 import { Bookmark, Radar, Search, SlidersHorizontal, Sparkles } from "lucide-react";
 
 /** Small batches so a bulk draft over dozens of candidates never blocks the
@@ -36,8 +37,16 @@ function nextTick(): Promise<void> {
 }
 
 const SORT_OPTIONS = [
+  { value: "available", label: "Open to work first" },
   { value: "match", label: "Match score" },
   { value: "recent", label: "Most recent" },
+];
+
+/** What the public profile says about a job search (sourcing/job-seeking.ts). */
+const AVAILABILITY_OPTIONS = [
+  { value: "all", label: "Any availability" },
+  { value: "seeking", label: "Open to work" },
+  { value: "open", label: "Open to work or offers" },
 ];
 
 /** Manual, human-decided forward-progression stages — mirrors the same set the
@@ -57,7 +66,7 @@ const PAGE_SIZE_OPTIONS = [
 ];
 const DEFAULT_PAGE_SIZE = 50;
 
-type CandidateSort = "match" | "recent";
+type CandidateSort = "available" | "match" | "recent";
 
 interface ServerCandidatesState {
   candidates: Candidate[];
@@ -100,7 +109,8 @@ function useServerCandidates({
     if (trimmed) params.set("search", trimmed);
     if (stage !== "all") params.set("stage", stage);
     if (source !== "all") params.set("source", source);
-    params.set("sort", sort);
+    // The server listing has no availability order: best match instead.
+    params.set("sort", sort === "recent" ? "recent" : "match");
     params.set("limit", String(limit));
     params.set("offset", String(offset));
     setState((prev) => ({ ...prev, loading: true }));
@@ -150,7 +160,8 @@ function CandidatesView() {
   const serverPreview = corpusServerReadEnabled;
 
   const [query, setQuery] = React.useState("");
-  const [sort, setSort] = React.useState<CandidateSort>("match");
+  const [sort, setSort] = React.useState<CandidateSort>("available");
+  const [availability, setAvailability] = React.useState("all");
   const [stage, setStage] = React.useState("all");
   const [source, setSource] = React.useState("all");
   const [selected, setSelected] = React.useState<Candidate | null>(null);
@@ -188,6 +199,7 @@ function CandidatesView() {
     const result = candidates.filter((c) => {
       if (stage !== "all" && c.stage !== stage) return false;
       if (source !== "all" && c.sourcePlatform !== source) return false;
+      if (availability !== "all" && availabilityRank(c) < (availability === "seeking" ? 2 : 1)) return false;
       if (!q) return true;
       return (
         c.name.toLowerCase().includes(q) ||
@@ -196,17 +208,21 @@ function CandidatesView() {
       );
     });
     result.sort((a, b) =>
-      sort === "match" ? b.matchScore - a.matchScore : lastActivityIso(b) - lastActivityIso(a),
+      sort === "available"
+        ? compareForOutreach(a, b)
+        : sort === "match"
+          ? b.matchScore - a.matchScore
+          : lastActivityIso(b) - lastActivityIso(a),
     );
     return result;
-  }, [candidates, query, stage, source, sort]);
+  }, [candidates, query, stage, source, availability, sort]);
 
   // Reset to page 1 whenever the result set could reshuffle out from under the
   // current page (filter/sort change or a bigger page size) — never leave the
   // user staring at a page that's now past the end.
   React.useEffect(() => {
     setPage(0);
-  }, [query, stage, source, sort, pageSize]);
+  }, [query, stage, source, availability, sort, pageSize]);
 
   const localTotalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const localClampedPage = Math.min(page, localTotalPages - 1);
@@ -245,7 +261,7 @@ function CandidatesView() {
   ];
 
   const hasActiveFilters = query.trim() !== "" || stage !== "all" || source !== "all";
-  const activeFilterCount = (stage !== "all" ? 1 : 0) + (source !== "all" ? 1 : 0);
+  const activeFilterCount = (stage !== "all" ? 1 : 0) + (source !== "all" ? 1 : 0) + (availability !== "all" ? 1 : 0);
   const [filtersOpen, setFiltersOpen] = React.useState(false);
 
   function clearFilters() {
@@ -459,7 +475,9 @@ function CandidatesView() {
             className="sm:w-40"
             options={SORT_OPTIONS}
             value={sort}
-            onChange={(e) => setSort(e.target.value === "recent" ? "recent" : "match")}
+            onChange={(e) =>
+              setSort(e.target.value === "recent" ? "recent" : e.target.value === "match" ? "match" : "available")
+            }
           />
           <Select
             id="candidate-stage"
@@ -477,6 +495,16 @@ function CandidatesView() {
             value={source}
             onChange={(e) => setSource(e.target.value)}
           />
+          {!serverPreview && (
+            <Select
+              id="candidate-availability"
+              aria-label="Availability"
+              className="sm:w-48"
+              options={AVAILABILITY_OPTIONS}
+              value={availability}
+              onChange={(e) => setAvailability(e.target.value)}
+            />
+          )}
         </div>
         <Button
           variant="secondary"
