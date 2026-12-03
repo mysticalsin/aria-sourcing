@@ -1,62 +1,48 @@
 ---
 project: MSourcing / ARIA
-shift: 473
+shift: 474
 agent: claude-code
-updated: 2026-11-30
-status: working-app-is-3010-bridge-and-odoo-on
+updated: 2026-12-03
+status: linkedin-quality-shipped-on-3010
 ---
 
-# Handoff - Shift 473
+# Handoff - Shift 474
 
 ## Current state
 
-- Owner 2026-11-30: work happens on the :3010 app only, for now (see
-  Decisions). Branch `mbe-branch`; code unchanged since 931e5bba (later
-  commits are docs/.gitignore).
-- :3010 = compose project `aria-odoo-e2e`, image `aria-odoo-e2e-app:local`
-  built at 931e5bba, API :54331, DB :54332. Its override is now durable and
-  gitignored: `docker-compose.3010.local.yml` at the repo root (was in a
-  /private/tmp scratchpad). App env from it: `ODOO_ENABLED`,
-  `ODOO_ALLOW_HTTP`, `LINKEDIN_BRIDGE_ENABLED` (all "true"),
-  `AI_DAILY_BUDGET_USD=20` (copied from `.env.local`), throwaway
-  `DATA_ENCRYPTION_KEY` (the saved Odoo key depends on it: never change it).
-  `env_file: !reset []`, so `.env.local` does NOT reach :3010.
-  Admin login: the compose default (docker-compose.yml `demo_admin_pw`).
-  No agents container and no `AGENTS_ENABLED` on :3010: the campaign
-  autopilot cannot run there.
-- Checks 2026-11-30 on :3010: `/api/linkedin/account` 401 without session
-  (was 404 `linkedin_bridge_disabled`), 200 `{"paired":false}` signed in;
-  Settings > LinkedIn shows "Connect your LinkedIn" (Playwright). Simulated
-  extension: pair -> token, poll with it -> 400 validation (token accepted),
-  wrong token -> 401; test pairing deleted after. Odoo on
-  (`/api/integrations/odoo/config` 401 without session).
-- :3000 (project `aria-sourcing`, `aria-sourcing-app:local`, older image,
-  admin password = `DEMO_ADMIN_PASSWORD` from `.env`): app and agents
-  containers STOPPED 2026-11-30 at the owner's request (`docker stop`,
-  restart policy unless-stopped, so they stay down after a reboot; restart
-  with `docker start aria-sourcing-app-1 aria-sourcing-agents-1`). Its db,
-  auth, rest and gateway (:54321/:54322) still run; nothing else uses them.
-  It holds the owner's real data and his paired LinkedIn account (extension
-  0.3.0, last seen 2026-11-30 15:16 UTC). No autopilot rows, outbox 8 sent /
-  0 queued, so nothing waits to go out if the extension comes back to it.
-- No ngrok tunnel running. `.demo-accounts.local.md` (untracked, NOT
-  gitignored, holds demo credentials: do NOT commit) points to an ngrok URL
-  from 2026-11-17.
+- Branch `mbe-branch` at 6c08f1aa, pushed. Gate green at 6c08f1aa
+  (`npm run typecheck && npm run typecheck:tests && npm test`, in the
+  `aria-gate:local` container).
+- :3010 (`aria-odoo-e2e`, override `docker-compose.3010.local.yml`) rebuilt
+  from 6c08f1aa: image `aria-odoo-e2e-app:local`, app container recreated
+  with `--no-deps --no-build`. /login 200, `/api/linkedin/account` 401
+  without session. Playwright (admin): /candidates shows sort "Open to work
+  first" (default) and the "Availability" filter; the 20 stored candidates
+  carry no job-seeking signal (their stored headlines do not say it).
+- No new LinkedIn search was run after the change (it spends the owner's
+  Anthropic budget): the role check and the job-seeker searches are verified
+  by tests only (`tests/job-seeking.mts`, `tests/claude-web-search.mts`).
+- :3000 app and agents still STOPPED (owner, 2026-11-30); data kept.
+- Open Codex findings unchanged (all older NO-GO / key-rotation items).
 
 ## Done this shift
 
-- Owner (FR): "the bridge is disabled, make it work". Cause: the :3010
-  override resets `env_file`, so `LINKEDIN_BRIDGE_ENABLED` from `.env.local`
-  never reached it. Flag added to the override, app container recreated
-  (`--no-deps --no-build`; other env values checked unchanged by hash).
-- Owner: "the bridge no longer connects to localhost:3010". Server side fine
-  (simulation above). Cause: the Chrome extension is still set to
-  http://localhost:3000; it ignores ARIA pages on any other origin
-  (`page-status`/`pair` need `fromAria`), so :3010 shows "Install the ARIA
-  extension". Owner told how to switch (Next steps 1).
-- Owner: "for now we only work on the :3010 app". Override moved to
-  `docker-compose.3010.local.yml` (`.gitignore`: `/docker-compose.*.local.yml`),
-  `AI_DAILY_BUDGET_USD=20` added, app recreated from it.
+- Owner (FR): "most LinkedIn profiles found do not match and most are
+  already employed; put job seekers first, still write to the others".
+  - 7d7dedc7 `src/lib/sourcing/job-seeking.ts` (detect "#OpenToWork",
+    "En recherche d'emploi", "Open to new opportunities"..., negations and
+    recruiter text handled; `candidate.jobSeeking` with quoted words;
+    cleared on erasure; STATE_VERSION 23 backfill), `lead-relevance.ts`
+    (role check), Claude web search runs two job-seeker searches and returns
+    up to 2x the limit (`webSearchHitCap`), budget 4-7 searches;
+    `compareForOutreach` orders autopilot picks, draft fan-out, pipeline
+    columns and the run's kept results.
+  - 6c08f1aa UI: "Open to work" / "Open to offers" badge (table, drawer
+    with the quote), Candidates sort + Availability filter, campaign list
+    order, sourcing panel copy.
+  - Old test fixtures that sourced another role than the seed brief were
+    aligned; `tests/unified-sourcing.mts` fixture now copies the shared seed
+    (one test mutates the brief title).
 
 ## Blockers
 
@@ -64,28 +50,35 @@ status: working-app-is-3010-bridge-and-odoo-on
 
 ## Next steps
 
-1. Owner, Chrome: extension popup > Settings > ARIA address
-   `http://localhost:3010`, EMPTY the Pairing code field (it still holds the
-   :3000 code), Save; reload http://localhost:3010/settings#linkedin and click
-   "Connect in one click". If the page still says "Install the ARIA
-   extension", reload the extension in chrome://extensions, then the page.
-2. Optional UX fix offered to the owner, not started: when the extension is
-   set to another ARIA address, tell the page so instead of showing
-   "Install the ARIA extension" (background.js `page-status` + settings panel).
-3. If the owner wants the autopilot on :3010: add `AGENTS_ENABLED` and
-   `AGENTS_LINKEDIN_ALLOWLIST` (Tony only, as in `.env.local`) to the
-   override and start the agents service with image `aria-odoo-e2e-app:local`.
-   Not done: it can contact real people, wait for the owner to ask.
-4. Rebuilding :3010 after a code change: build `aria-odoo-e2e-app:local` only
-   (never `aria-sourcing-app:local`), same project/ports/override.
-5. Owner: look at the new scores; tune `UNKNOWN_SCORE` (50) or the weights.
-6. Owner: autopilot threshold vs. scoring model 2 (unverified profiles can
-   now reach ~75, above the default minimum 70).
-7. Carried over: ADR 0003 review, DPO on the Odoo erasure rule, IT
-   prerequisites, remaining Odoo follow-ups (.scratch/odoo-integration/spec.md).
+1. Owner: run "Source" on a :3010 campaign with LinkedIn via web search and
+   look at the result: skipped reasons in the run panel, "Open to work"
+   badges, order. Tune `lead-relevance.ts` (`wordsNeeded`, SAME_WORD map,
+   two-skill rule) if good profiles are skipped, or `job-seeking.ts`
+   patterns if a phrasing is missed.
+2. Possible follow-ups, not started: mention the job-seeking status in the
+   AI outreach draft context; show the badge on pipeline overview cards;
+   server corpus listing (`NEXT_PUBLIC_ENABLE_CORPUS_SERVER_READ`, off) has
+   no availability sort/filter yet (UI hides the filter there).
+3. Carried over from shift 473: Chrome extension ARIA address ->
+   http://localhost:3010 (popup > Settings, empty the pairing code, Save,
+   reload /settings#linkedin, "Connect in one click").
+4. Carried over: optional extension UX fix (tell the page the extension
+   serves another ARIA address); autopilot on :3010 only when the owner asks
+   (`AGENTS_ENABLED`, `AGENTS_LINKEDIN_ALLOWLIST`, agents service with
+   image `aria-odoo-e2e-app:local`).
+5. Rebuilding :3010 after a code change: build `aria-odoo-e2e-app:local`
+   only (never `aria-sourcing-app:local`), same project/ports/override.
+6. Carried over: ADR 0003 review, DPO on the Odoo erasure rule, IT
+   prerequisites, Odoo follow-ups (.scratch/odoo-integration/spec.md).
 
 ## Decisions made (don't relitigate)
 
+- Owner 2026-12-03 (shift 474): LinkedIn sourcing puts people looking for a
+  job first ("still write to the others"). Job-seeking is a ranking signal,
+  NOT a score change and NOT a filter: the match score, the 70 floor and the
+  autopilot minimum are unchanged. LinkedIn results that do not show the role
+  (lead-relevance.ts) are skipped with a reason (docs/SOURCING.md section 2,
+  "LinkedIn result quality and job seekers").
 - Owner 2026-11-30 (shift 473): for now, work only on the :3010 app
   (`aria-odoo-e2e`, Odoo + LinkedIn bridge on). :3000 app and agents are
   stopped (owner, same day), data kept; the shift-472 step "rebuild :3000
@@ -181,6 +174,11 @@ status: working-app-is-3010-bridge-and-odoo-on
   recorded on synthetic demo profiles (owner, 2026-11-02).
 
 ## Watch out
+- LinkedIn role check (`lead-relevance.ts`): a test or fixture that sources
+  a role different from its campaign's `jobAnalysis.title` now gets zero
+  LinkedIn candidates; give the fixture a matching headline. The seed
+  campaign objects are shared: `structuredClone(buildSeedState())` before
+  mutating a brief.
 
 - `ODOO_ENABLED` (`src/lib/integrations/odoo/feature.ts`) is read at request
   time: restart the app after changing it, no rebuild. Off: 404
