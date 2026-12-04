@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { linkedInSearchPlan, placePhrases, searchableRole, searcherLocation } from "../src/lib/sourcing/linkedin-search-plan";
+import { linkedInSearchPlan, placePhrases, searchableRole, searcherLocation, tradeWord } from "../src/lib/sourcing/linkedin-search-plan";
 import { mapGithubCandidates, mapWebSearchCandidates, type CandidateMappingCampaign } from "../src/lib/sourcing/candidate-mappers";
 import { cleanSnippet, extractLead, looksLikeLocation, placeInText } from "../src/lib/sourcing/web-leads";
 import { validateSourcingQuery } from "../src/lib/sourcing/query-policy";
@@ -182,4 +182,23 @@ test("styled-letter headlines never leave half a character (Postgres refuses it)
     assert.ok(cand, `pad ${pad}: the profile is kept`);
     assert.ok(strings.every((x) => !lone.test(x)), `pad ${pad}`);
   }
+});
+
+test("target companies: searched first with the trade word, and evidence for \"Name - Company\" pages", async () => {
+  const { detectTargetCompanies } = await import("../src/lib/needs/work-mode");
+  assert.equal(tradeWord("Ingénieur DevOps Senior (H/F)"), "DevOps");
+  assert.equal(tradeWord("Data Engineer"), "Data");
+  assert.deepEqual(detectTargetCompanies("Entreprises cibles : Mantu, Amaris ou Capgemini"), ["Mantu", "Amaris", "Capgemini"]);
+  assert.deepEqual(detectTargetCompanies("Idéalement issu de Sopra Steria ou Alten."), ["Sopra Steria", "Alten"]);
+  assert.deepEqual(detectTargetCompanies("Kubernetes, Terraform"), []);
+  const devops: JobAnalysis = { ...jd, title: "Ingénieur DevOps Senior (H/F)", location: "Lyon", requiredSkills: ["Kubernetes"], targetCompanies: ["Mantu", "Amaris"] };
+  const plan = linkedInSearchPlan({ reviewedQuery: '"Ingénieur DevOps" Lyon', jd: devops, budget: 8, offset: 3 });
+  assert.deepEqual(plan.searches.slice(1, 3), ['"DevOps" Mantu Lyon', '"DevOps" Amaris Lyon']);
+  for (const q of plan.searches) assert.ok(validateSourcingQuery("LinkedIn", q, { ...campaign, jobAnalysis: devops }).ok, q);
+  const c = { ...campaign, jobAnalysis: devops };
+  const mantu = extractLead({ url: "https://fr.linkedin.com/in/m-x", title: "Mia X - Mantu | LinkedIn", snippet: "", countryHint: "FR", matchedQueries: ['"DevOps" Mantu Lyon'] }, "LinkedIn");
+  const other = extractLead({ url: "https://fr.linkedin.com/in/o-x", title: "Oli X - Orange | LinkedIn", snippet: "", countryHint: "FR", matchedQueries: ['"DevOps" Mantu Lyon'] }, "LinkedIn");
+  const result = mapWebSearchCandidates([mantu, other], c, "q", "LinkedIn", []);
+  assert.deepEqual(result.accepted.map((x) => x.name), ["Mia X"]);
+  assert.match(result.accepted[0]!.recentActivity, /search for a target company \("DevOps" Mantu Lyon\)/);
 });

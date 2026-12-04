@@ -190,6 +190,9 @@ export interface JobAnalysis {
    *  "Ingénieur Data" for "Data Engineer"). Sourcing searches them too and the
    *  query policy treats them as the role. */
   titleVariants?: string[];
+  /** Companies whose people sourcing also searches ("DevOps" Mantu Lyon):
+   *  where a recruiter expects the profile. Searched, never a filter. */
+  targetCompanies?: string[];
   regions: string[];
   timezone: string;
   salaryMin: number | null;

@@ -70,10 +70,21 @@ export function defaultWebSearchQuery(jd: Pick<JobAnalysis, "title" | "requiredS
   return [`"${title}"`, skill, place].filter(Boolean).join(" ").slice(0, 256);
 }
 
+/** Title words too generic to search alone ("Ingénieur", "Engineer"). */
+const GENERIC_TITLE_WORDS = /^(?:ing[ée]nieure?|engineer|developer|d[ée]veloppeu(?:r|se)|consultante?|specialist|sp[ée]cialiste|expert|manager|responsable|charg[ée]e?|analyst|analyste|technicien(?:ne)?|lead|head|chef|de|du|des|en|of|the|and|et)$/i;
+
+/** The word that names the trade in a title ("DevOps" in "Ingénieur DevOps
+ *  Senior"), for searches next to a company name. */
+export function tradeWord(title: string): string {
+  const words = searchableRole(title).split(/\s+/).filter((w) => w && !GENERIC_TITLE_WORDS.test(w) && !/[\/]/.test(w));
+  return words.sort((a, b) => b.length - a.length)[0] ?? searchableRole(title);
+}
+
 export interface SearchPlanInput {
   reviewedQuery: string;
   jd: Pick<JobAnalysis, "title" | "requiredSkills" | "location" | "locationType" | "regions"> & {
     titleVariants?: string[];
+    targetCompanies?: string[];
     searchRadiusKm?: number | null;
   };
   /** How many searches the run may make in total (job-seeker searches included). */
@@ -119,9 +130,17 @@ export function linkedInSearchPlan(input: SearchPlanInput): { searches: string[]
     const title = titles[i % Math.max(1, Math.min(2, titles.length))];
     if (title) variants.push(`"${title}" ${town}`);
   }
-  const unique = [...new Set(variants.map((q) => q.trim()))].filter((q) => q && q !== input.reviewedQuery.trim());
-  const shift = unique.length ? (input.offset ?? 0) % unique.length : 0;
-  const rotated = [...unique.slice(shift), ...unique.slice(0, shift)];
+  // Target companies come first: they are what the recruiter asked for, and
+  // a rare company name finds people a "Title City" search ranks too low.
+  const trade = tradeWord(jd.title);
+  const companies = (jd.targetCompanies ?? []).map((c) => clean(c, 60)).filter(Boolean).slice(0, 4)
+    .map((company) => `"${trade}" ${company}${where(0)}`);
+  const unique = [...new Set([...companies, ...variants].map((q) => q.trim()))].filter((q) => q && q !== input.reviewedQuery.trim());
+  // Company searches always run; the other variants rotate between runs.
+  const fixed = unique.filter((q) => companies.includes(q));
+  const rest = unique.filter((q) => !companies.includes(q));
+  const shift = rest.length ? (input.offset ?? 0) % rest.length : 0;
+  const rotated = [...fixed, ...rest.slice(shift), ...rest.slice(0, shift)];
 
   const jobSeekerSearches = jobSeekerQueries(jd.title, places[0] ?? "");
   const room = Math.max(1, input.budget - jobSeekerSearches.length - 1);

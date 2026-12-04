@@ -5,7 +5,7 @@ import { roleProfile } from "./roles";
 import type { SourceResult } from "./sourcing/candidate-mappers";
 import { detectLanguage, outreachStrings, REPLY_LEXICON } from "./i18n";
 import { evaluateNeedReadiness } from "./needs/readiness";
-import { detectEmploymentType, detectWorkMode } from "./needs/work-mode";
+import { detectEmploymentType, detectTargetCompanies, detectWorkMode } from "./needs/work-mode";
 import { resolvePlace } from "./geo/places";
 import type { AiBriefInsight } from "./needs/brief-insights";
 import type {
@@ -607,6 +607,7 @@ export function parseEmailAndJD(input: { email: string; jd?: string }): ParsedIn
     seniority,
     // English or French: "CDI, temps plein", "freelance", "temps partiel".
     employmentType: detectEmploymentType(text),
+    ...(detectTargetCompanies(text).length ? { targetCompanies: detectTargetCompanies(text) } : {}),
     locationType,
     ...(location ? { location } : {}),
     regions: Array.from(new Set(regions)),

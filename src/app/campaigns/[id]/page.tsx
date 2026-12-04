@@ -255,6 +255,7 @@ function JdEditForm({
     searchRadiusKm: jd.searchRadiusKm ?? null,
   });
   const [variants, setVariants] = React.useState((jd.titleVariants ?? []).join(", "));
+  const [companies, setCompanies] = React.useState((jd.targetCompanies ?? []).join(", "));
 
   const save = () => {
     onSave({
@@ -267,6 +268,7 @@ function JdEditForm({
       location: area.location.trim(),
       searchRadiusKm: area.searchRadiusKm,
       titleVariants: parseSkillList(variants).slice(0, 6),
+      targetCompanies: parseSkillList(companies).slice(0, 6),
     });
   };
 
@@ -283,6 +285,9 @@ function JdEditForm({
         </Field>
         <Field label="Same role, other titles (comma-separated)" htmlFor="jd-title-variants" hint="Searched too, e.g. Ingénieur Data">
           <Input id="jd-title-variants" value={variants} onChange={(e) => setVariants(e.target.value)} placeholder="None" />
+        </Field>
+        <Field label="Target companies (comma-separated)" htmlFor="jd-target-companies" hint="Their people are searched first; never a filter">
+          <Input id="jd-target-companies" value={companies} onChange={(e) => setCompanies(e.target.value)} placeholder="None" />
         </Field>
       </div>
       <SearchAreaFields
@@ -888,6 +893,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
     { label: "Workplace", value: jd.location?.trim() || "—" },
     { label: "Search area", value: geoTargetForJob(jd)?.label ?? "Anywhere (no place recognised)" },
     { label: "Other titles", value: jd.titleVariants?.join(", ") || "—" },
+    { label: "Target companies", value: jd.targetCompanies?.join(", ") || "—" },
     { label: "Regions", value: jd.regions.join(", ") || "—" },
     { label: "Timezone", value: jd.timezone },
     { label: "Salary", value: formatSalaryRange(jd.salaryMin, jd.salaryMax, jd.currency) },

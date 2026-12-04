@@ -78,7 +78,21 @@ function wordsNeeded(count: number): number {
   return count <= 2 ? count : count === 3 ? 2 : Math.ceil(count / 2);
 }
 
-type RoleBrief = Pick<JobAnalysis, "title" | "seniority" | "requiredSkills" | "location"> & { titleVariants?: string[] };
+type RoleBrief = Pick<JobAnalysis, "title" | "seniority" | "requiredSkills" | "location"> & { titleVariants?: string[]; targetCompanies?: string[] };
+
+/** The result names a target company as the employer and came back from the
+ *  search for that company: the page shows the trade next to that employer. */
+function targetCompanySearch(lead: Pick<WebLead, "company" | "matchedQueries">, jd: RoleBrief): string | null {
+  const company = fold(lead.company).trim();
+  if (!company) return null;
+  for (const target of jd.targetCompanies ?? []) {
+    const t = fold(target).trim();
+    if (t.length < 2 || !(company === t || company.startsWith(`${t} `) || company.includes(` ${t}`) || company.includes(t))) continue;
+    const query = (lead.matchedQueries ?? []).find((q) => fold(q).includes(t));
+    if (query) return query;
+  }
+  return null;
+}
 
 /** True when a text shows enough of the title's (or an approved variant's) words. */
 function showsTitle(words: Set<string>, jd: RoleBrief): boolean {
@@ -132,9 +146,13 @@ export function linkedInLeadRelevance(
   const roleQueries = (lead.matchedQueries ?? []).filter((q) => queryNamesRole(q, jd));
   const roleSearches = roleQueries.length;
   const exactWithPlace = roleQueries.some((q) => exactRoleAndPlaceSearch(q, jd));
-  const enough = roleSearches >= ROLE_SEARCHES_NEEDED || (exactWithPlace && Boolean(lead.company.trim()));
+  const companyQuery = targetCompanySearch(lead, jd);
+  const enough = roleSearches >= ROLE_SEARCHES_NEEDED || (exactWithPlace && Boolean(lead.company.trim())) || Boolean(companyQuery);
   if (!lead.title.trim() && enough && !RECRUITER.test(all) && (entryRole || !STUDENT.test(all))) {
-    return { ok: true, unconfirmed: `Role to verify: the result does not show the job; the profile came back from ${roleSearches === 1 ? "a search" : `${roleSearches} searches`} for the role (${roleQueries[0]}). Check the profile.` };
+    const evidence = companyQuery && roleSearches === 0
+      ? `the search for a target company (${companyQuery})`
+      : `${roleSearches === 1 ? "a search" : `${roleSearches} searches`} for the role (${roleQueries[0] ?? companyQuery})`;
+    return { ok: true, unconfirmed: `Role to verify: the result does not show the job; the profile came back from ${evidence}. Check the profile.` };
   }
   if (!lead.title.trim() && !lead.snippet.trim()) {
     return { ok: false, reason: "No headline to check against the role" };

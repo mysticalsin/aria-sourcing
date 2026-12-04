@@ -440,6 +440,7 @@ export async function parseIntakeLive(
   const jobAnalysis: JobAnalysis = {
     ...jobFields,
     ...(location ? { location } : {}),
+    ...(mock.jobAnalysis.targetCompanies?.length ? { targetCompanies: mock.jobAnalysis.targetCompanies } : {}),
     ...(mock.jobAnalysis.expectedStartDate !== undefined ? { expectedStartDate: mock.jobAnalysis.expectedStartDate } : {}),
     validationWarnings,
   };
