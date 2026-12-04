@@ -123,9 +123,11 @@ export function mapWebSearchCandidates(
   // A LinkedIn result whose own text does not show the role (a recruiter, a
   // student, another job, a bare name) is not a candidate (lead-relevance.ts).
   const irrelevant: SourceResult["skipped"] = [];
+  const unconfirmed = new Map<WebLead, string>();
   const relevant = platform !== "LinkedIn" ? leads : leads.filter((lead) => {
     const verdict = linkedInLeadRelevance(lead, jd);
     if (!verdict.ok) irrelevant.push({ name: lead.name, reason: verdict.reason });
+    else if (verdict.unconfirmed) unconfirmed.set(lead, verdict.unconfirmed);
     return verdict.ok;
   });
   // Outside the search area (stated place or LinkedIn country page).
@@ -157,7 +159,7 @@ export function mapWebSearchCandidates(
       yearsExperience: null,
       companyStageExperience: [],
       industryExperience: [],
-      recentActivity: lead.snippet || `Found via ${platform} search.`,
+      recentActivity: [unconfirmed.get(lead), lead.snippet].filter(Boolean).join(" ") || `Found via ${platform} search.`,
       stage: "Sourced",
       lastContactedAt: null,
       outreachHistory: [],

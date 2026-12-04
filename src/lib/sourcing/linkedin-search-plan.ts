@@ -13,9 +13,15 @@ import type { Candidate, JobAnalysis } from "@/lib/types";
 import { geoTargetForJob } from "@/lib/geo/target";
 import { countryName, placeSearchLabels } from "@/lib/geo/places";
 
-/** The role title without "(H/F)" asides or quotes, for a search phrase. */
+/** Level words a brief puts in a title but most people leave out of their
+ *  headline: a quoted "Ingénieur DevOps Senior" would miss most of them. */
+const LEVEL_WORDS = /(?:^|\s)(?:senior|junior|sr\.?|jr\.?|confirm[ée]e?s?|exp[ée]riment[ée]e?s?|d[ée]butant(?:e)?|mid-level|medior)(?=\s|$)/giu;
+
+/** The role title as a search phrase: no "(H/F)" aside, quotes or level word. */
 export function searchableRole(role: string): string {
-  return role.replace(/\([^)]*\)/g, " ").replace(/["“”]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+  const base = role.replace(/\([^)]*\)/g, " ").replace(/["“”]/g, " ").replace(/\s+/g, " ").trim();
+  const withoutLevel = ` ${base} `.replace(LEVEL_WORDS, " ").replace(/\s+/g, " ").trim();
+  return (withoutLevel || base).slice(0, 80);
 }
 
 const clean = (text: string, max: number) => text.replace(/["“”]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);

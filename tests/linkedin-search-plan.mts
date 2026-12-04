@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { linkedInSearchPlan, placePhrases, searcherLocation } from "../src/lib/sourcing/linkedin-search-plan";
+import { linkedInSearchPlan, placePhrases, searchableRole, searcherLocation } from "../src/lib/sourcing/linkedin-search-plan";
 import { mapGithubCandidates, mapWebSearchCandidates, type CandidateMappingCampaign } from "../src/lib/sourcing/candidate-mappers";
 import { extractLead, looksLikeLocation } from "../src/lib/sourcing/web-leads";
 import { validateSourcingQuery } from "../src/lib/sourcing/query-policy";
@@ -85,4 +85,31 @@ test("location segments are recognised by the gazetteer, company names are not",
   assert.equal(looksLikeLocation("Bruxelles"), true);
   assert.equal(looksLikeLocation("Air France"), false);
   assert.equal(looksLikeLocation("Data Engineer Paris"), false);
+});
+
+test("a search phrase leaves out level words and gender asides", () => {
+  assert.equal(searchableRole("Ingénieur DevOps Senior (H/F)"), "Ingénieur DevOps");
+  assert.equal(searchableRole("Senior Data Engineer"), "Data Engineer");
+  assert.equal(searchableRole("Développeur Java confirmé F/H"), "Développeur Java F/H");
+  assert.equal(searchableRole("Lead DevOps"), "Lead DevOps");
+  assert.equal(searchableRole("Senior"), "Senior");
+});
+
+test("a profile titled only \"Name - Company\" is kept when several role searches returned it", async () => {
+  const devops: JobAnalysis = { ...jd, title: "Ingénieur DevOps Senior (H/F)", location: "Lyon", requiredSkills: ["Kubernetes", "Terraform"], titleVariants: ["DevOps Engineer"] };
+  const c = { ...campaign, jobAnalysis: devops };
+  const lead = (name: string, queries: string[], snippet = "") => extractLead({ url: `https://fr.linkedin.com/in/${name.toLowerCase()}-x`, title: `${name} Fixture - Mantu | LinkedIn`, snippet, countryHint: "FR", matchedQueries: queries }, "LinkedIn");
+  const twice = lead("Ana", ['"Ingénieur DevOps" Lyon', '"DevOps Engineer" Lyon']);
+  const once = lead("Ben", ['"Ingénieur DevOps" Lyon']);
+  const recruiter = lead("Cal", ['"Ingénieur DevOps" Lyon', '"DevOps Engineer" Lyon'], "Chargée de recrutement IT chez Mantu");
+  assert.equal(twice.title, "");
+  const result = mapWebSearchCandidates([twice, once, recruiter], c, "q", "LinkedIn", []);
+  assert.deepEqual(result.accepted.map((x) => x.name), ["Ana Fixture"]);
+  assert.match(result.accepted[0]!.recentActivity, /Role not shown in the search result; the profile came back from 2 searches/);
+  const reasons = Object.fromEntries(result.skipped.map((x) => [x.name, x.reason]));
+  assert.equal(reasons["Ben Fixture"], "No headline to check against the role");
+  assert.ok(reasons["Cal Fixture"]);
+  // A cited experience line passes on its own.
+  const cited = lead("Dee", ['"Ingénieur DevOps" Lyon'], "Ingénieur DevOps chez Mantu · Lyon, Auvergne-Rhône-Alpes, France");
+  assert.deepEqual(mapWebSearchCandidates([cited], c, "q", "LinkedIn", []).accepted.map((x) => x.name), ["Dee Fixture"]);
 });

@@ -15,7 +15,9 @@ import type { JobAnalysis } from "@/lib/types";
 import { skillsObservedIn } from "./skill-evidence";
 import type { WebLead } from "./web-leads";
 
-export type LeadVerdict = { ok: true } | { ok: false; reason: string };
+/** `unconfirmed`: kept although the result text does not show the role
+ *  (see the role-search rule below); the reason is shown on the profile. */
+export type LeadVerdict = { ok: true; unconfirmed?: string } | { ok: false; reason: string };
 
 const TITLE_STOPWORDS = new Set([
   "a", "an", "and", "of", "the", "for", "in", "with", "at", "to", "on", "or",
@@ -76,15 +78,32 @@ function wordsNeeded(count: number): number {
   return count <= 2 ? count : count === 3 ? 2 : Math.ceil(count / 2);
 }
 
+type RoleBrief = Pick<JobAnalysis, "title" | "seniority" | "requiredSkills" | "location"> & { titleVariants?: string[] };
+
+/** True when a text shows enough of the title's (or an approved variant's) words. */
+function showsTitle(words: Set<string>, jd: RoleBrief): boolean {
+  return [jd.title, ...(jd.titleVariants ?? [])].some((title) => {
+    const roleWords = roleTitleWords(title, jd.location ?? "");
+    return roleWords.length > 0 && roleWords.filter((w) => words.has(w)).length >= wordsNeeded(roleWords.length);
+  });
+}
+
+/** A search that names the role (its title or an approved variant). */
+export function queryNamesRole(query: string, jd: RoleBrief): boolean {
+  return showsTitle(new Set(wordsOf(query)), jd);
+}
+
+/** Searches for the role a result came back from before it counts as
+ *  evidence on its own (one match can be a sidebar mention on the page). */
+const ROLE_SEARCHES_NEEDED = 2;
+
 export function linkedInLeadRelevance(
-  lead: Pick<WebLead, "title" | "company" | "snippet">,
-  jd: Pick<JobAnalysis, "title" | "seniority" | "requiredSkills" | "location">,
+  lead: Pick<WebLead, "title" | "company" | "snippet" | "matchedQueries">,
+  jd: RoleBrief,
 ): LeadVerdict {
   const headline = fold(lead.title);
   const text = `${lead.title} ${lead.company} ${lead.snippet}`.trim();
-  if (!lead.title.trim() && !lead.snippet.trim()) {
-    return { ok: false, reason: "No headline to check against the role" };
-  }
+  const all = fold(text);
   const roleTitle = fold(jd.title);
   if (RECRUITER.test(headline) && !RECRUITER.test(roleTitle)) {
     return { ok: false, reason: "Recruiter profile, not a candidate" };
@@ -93,12 +112,20 @@ export function linkedInLeadRelevance(
   if (!entryRole && STUDENT.test(headline)) {
     return { ok: false, reason: "Student or intern profile" };
   }
-  const roleWords = roleTitleWords(jd.title, jd.location ?? "");
-  const seen = new Set(wordsOf(text));
-  const titleHits = roleWords.filter((w) => seen.has(w)).length;
-  if (roleWords.length > 0 && titleHits >= wordsNeeded(roleWords.length)) return { ok: true };
+  if (showsTitle(new Set(wordsOf(text)), jd)) return { ok: true };
   const required = jd.requiredSkills.filter((s) => s.trim());
   const skillHits = skillsObservedIn(text, required).length;
   if (required.length > 0 && skillHits >= Math.min(2, required.length)) return { ok: true };
-  return { ok: false, reason: "Headline does not match the role" };
+  // LinkedIn often titles a page "Name - Company" with no headline. When the
+  // result shows no job at all but came back from several searches for the
+  // role, the page names the role somewhere: keep it, said as such, unless
+  // its text reads as a recruiter or a student.
+  const roleSearches = (lead.matchedQueries ?? []).filter((q) => queryNamesRole(q, jd)).length;
+  if (!lead.title.trim() && roleSearches >= ROLE_SEARCHES_NEEDED && !RECRUITER.test(all) && (entryRole || !STUDENT.test(all))) {
+    return { ok: true, unconfirmed: `Role not shown in the search result; the profile came back from ${roleSearches} searches for the role. Check the profile.` };
+  }
+  if (!lead.title.trim() && !lead.snippet.trim()) {
+    return { ok: false, reason: "No headline to check against the role" };
+  }
+  return { ok: false, reason: lead.title.trim() ? "Headline does not match the role" : "No job shown in the result" };
 }

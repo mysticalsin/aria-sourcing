@@ -6,7 +6,7 @@ import type { UnifiedProviders, UnifiedRunRepository } from "../src/lib/sourcing
 import { estimateCostUsd } from "../src/lib/ai/usage";
 mock.module("server-only", { namedExports: {} });
 const { advanceUnifiedRun } = await import("../src/lib/sourcing/unified-run");
-const { canonicalLinkedInProfileUrl, searchLinkedInWithClaude, webSearchAnthropicConfig } = await import("../src/lib/sourcing/claude-web-search");
+const { canonicalLinkedInProfileUrl, providerErrorDetail, searchLinkedInWithClaude, webSearchAnthropicConfig } = await import("../src/lib/sourcing/claude-web-search");
 const { clearWebSearchDiscovery } = await import("../src/lib/sourcing/provider-egress");
 
 const state = buildSeedState();
@@ -229,4 +229,11 @@ test("a failed web search is explicit and settles its receipt as failed", async 
   assert.match(f.job().steps[0].error ?? "", /Anthropic key/);
   assert.equal(f.ws.state.candidates.length, 0);
   assert.deepEqual(f.receipts, [{ source: "WebSearch", settled: false }]);
+});
+
+test("a refusal carries the provider's own words, never a key", () => {
+  assert.equal(providerErrorDetail({ type: "error", error: { type: "invalid_request_error", message: "Your credit balance is too low to access the Anthropic API." } }),
+    "Your credit balance is too low to access the Anthropic API.");
+  assert.equal(providerErrorDetail({ error: { message: "bad key sk-ant-api03-abcdefghijkl" } }), "bad key [key]");
+  assert.equal(providerErrorDetail(null), undefined);
 });

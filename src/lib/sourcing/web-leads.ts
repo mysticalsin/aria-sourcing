@@ -19,6 +19,8 @@ export interface SearchHit {
   /** Country of the LinkedIn address the result came from
    *  (fr.linkedin.com -> "FR"), kept after the URL is made canonical. */
   countryHint?: string;
+  /** The searches that returned this result. */
+  matchedQueries?: string[];
 }
 
 export interface WebLead {
@@ -34,6 +36,8 @@ export interface WebLead {
   jobSeeking?: JobSeekingSignal;
   /** See SearchHit.countryHint. */
   countryHint?: string;
+  /** See SearchHit.matchedQueries. */
+  matchedQueries?: string[];
 }
 
 /** Platforms real-sourced via a site:-scoped web search rather than a dedicated API. */
@@ -164,6 +168,7 @@ export function extractLead(hit: SearchHit, platform: WebSearchPlatform): WebLea
   const jobSeeking = detectJobSeeking(`${hit.title.replace(TITLE_SUFFIX_PATTERNS[platform], "")} · ${snippet}`);
   if (jobSeeking) lead.jobSeeking = jobSeeking;
   if (hit.countryHint) lead.countryHint = hit.countryHint;
+  if (hit.matchedQueries?.length) lead.matchedQueries = hit.matchedQueries;
   return lead;
 }
 

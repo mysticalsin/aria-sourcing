@@ -36,9 +36,10 @@ export function unifiedProviders(
         queryAllowed: (q) => validateSourcingQuery("LinkedIn", q, campaign).ok });
       recordAiUsage({ task: "sourcing", activity: "web-sourcing", model: config.model, usage: outcome.usage });
       if (outcome.ok) return { ok: true, hits: outcome.hits };
+      const said = outcome.detail ? ` Anthropic said (${outcome.status}): "${outcome.detail}"` : outcome.status ? ` (HTTP ${outcome.status})` : "";
       return { ok: false, error: outcome.reason === "refused"
-        ? "Anthropic refused the web search. Check the key, its credits and that web search is enabled for your Anthropic organization."
-        : "Web search is temporarily unavailable. Start a new run later; no automatic retry was made." };
+        ? `Anthropic refused the web search.${said} Check the key, its credits and that web search is enabled for your Anthropic organization.`
+        : `Web search is temporarily unavailable.${said} Start a new run later; no automatic retry was made.` };
     },
   };
 }
