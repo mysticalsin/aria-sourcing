@@ -1,48 +1,59 @@
 ---
 project: MSourcing / ARIA
-shift: 474
+shift: 475
 agent: claude-code
-updated: 2026-12-03
-status: linkedin-quality-shipped-on-3010
+updated: 2026-12-04
+status: presentation-polish-first-pass-on-3010
 ---
 
-# Handoff - Shift 474
+# Handoff - Shift 475
 
 ## Current state
 
-- Branch `mbe-branch` at 6c08f1aa, pushed. Gate green at 6c08f1aa
-  (`npm run typecheck && npm run typecheck:tests && npm test`, in the
-  `aria-gate:local` container).
-- :3010 (`aria-odoo-e2e`, override `docker-compose.3010.local.yml`) rebuilt
-  from 6c08f1aa: image `aria-odoo-e2e-app:local`, app container recreated
-  with `--no-deps --no-build`. /login 200, `/api/linkedin/account` 401
-  without session. Playwright (admin): /candidates shows sort "Open to work
-  first" (default) and the "Availability" filter; the 20 stored candidates
-  carry no job-seeking signal (their stored headlines do not say it).
-- No new LinkedIn search was run after the change (it spends the owner's
-  Anthropic budget): the role check and the job-seeker searches are verified
-  by tests only (`tests/job-seeking.mts`, `tests/claude-web-search.mts`).
-- :3000 app and agents still STOPPED (owner, 2026-11-30); data kept.
-- Open Codex findings unchanged (all older NO-GO / key-rotation items).
+- Branch `mbe-branch` at the shift-475 relay commit, pushed. Gate green at every commit
+  (`npm run typecheck && npm run typecheck:tests && npm test`, container
+  `aria-gate:local`).
+- :3010 (`aria-odoo-e2e`) rebuilt from 6f7177c1 (image
+  `aria-odoo-e2e-app:local`, app recreated `--no-deps --no-build`), healthy.
+  Playwright (admin, read-only): no console error; Outreach badge 1; no Odoo
+  bar on an unlinked campaign; brief tab "ARIA noticed 2 things" and search
+  area "within 40 km of Paris"; /candidates campaign filter with
+  `?campaign=` and counts; drawer "1 / 27" and J moves to the next (checked
+  on the 75a81da5 image; 6f7177c1 adds the live validation list). /login 200,
+  /api/ready 200 after the last rebuild.
+- No LinkedIn search was run (it spends the owner's Anthropic budget). The
+  "AI Engineer" campaign's last run on :3010 shows "Anthropic refused the web
+  search" (older run): check the key / web search before the demo.
+- :3000 app and agents still stopped (owner, 2026-11-30).
+- Open Codex findings unchanged (older NO-GO / key-rotation items).
 
 ## Done this shift
 
-- Owner (FR): "most LinkedIn profiles found do not match and most are
-  already employed; put job seekers first, still write to the others".
-  - 7d7dedc7 `src/lib/sourcing/job-seeking.ts` (detect "#OpenToWork",
-    "En recherche d'emploi", "Open to new opportunities"..., negations and
-    recruiter text handled; `candidate.jobSeeking` with quoted words;
-    cleared on erasure; STATE_VERSION 23 backfill), `lead-relevance.ts`
-    (role check), Claude web search runs two job-seeker searches and returns
-    up to 2x the limit (`webSearchHitCap`), budget 4-7 searches;
-    `compareForOutreach` orders autopilot picks, draft fan-out, pipeline
-    columns and the run's kept results.
-  - 6c08f1aa UI: "Open to work" / "Open to offers" badge (table, drawer
-    with the quote), Candidates sort + Availability filter, campaign list
-    order, sourcing panel copy.
-  - Old test fixtures that sourced another role than the seed brief were
-    aligned; `tests/unified-sourcing.mts` fixture now copies the shared seed
-    (one test mutates the brief title).
+Owner (FR) 2026-12-04, presentation in ~3 weeks. Plan and tickets:
+`.scratch/presentation-polish/`.
+- 3d252569 fix(intake): the cloud brief parse dropped `location` (and the
+  start date), so LinkedIn searched with no place; French work modes;
+  offline gazetteer + search area (`src/lib/geo/`).
+- f32a33ce feat(sourcing): server-built LinkedIn search plan (title, approved
+  variants, place as LinkedIn writes it, skills, job seekers; rotates per
+  run), `user_location`, country subdomain kept, area filter on LinkedIn and
+  GitHub, up to 50 profiles / 6-12 searches, grouped exclusion reasons,
+  distance-based location score, workplace/radius/titles editable.
+- 8a1905fa fix(odoo): nothing about Odoo on an unlinked campaign; linking in
+  Settings > Odoo; erasure text names Odoo only when connected.
+- 8bafc0bd feat(ux): campaign filter on /candidates (URL), previous/next in
+  the drawer (J/K, Alt+arrows), "waiting in Outreach" banner, draft toast
+  with a link to the message (`/outreach?message=`), sidebar badge.
+- 3f2b7709 feat(brief): brief insights (rules + the same extraction call;
+  AI insights must quote the brief), one-click suggestions, notes kept on
+  the campaign.
+- 449fa83e Stack Overflow top answerers source (public API, free);
+  c739ffa1 people from other campaigns who fit this brief (read-only).
+- 75a81da5 Azure prep: OAuth base URL, `TRUSTED_PROXY_HOPS`, /api/ready
+  probe limit, agents runner calls the outbound dispatch with
+  `CRON_SECRET`, `docs/runbooks/azure-deployment.md`.
+- 0a12dfef live validation list on the campaign; docs/SOURCING.md section
+  "Search area, search plan and free sources".
 
 ## Blockers
 
@@ -50,28 +61,34 @@ status: linkedin-quality-shipped-on-3010
 
 ## Next steps
 
-1. Owner: run "Source" on a :3010 campaign with LinkedIn via web search and
-   look at the result: skipped reasons in the run panel, "Open to work"
-   badges, order. Tune `lead-relevance.ts` (`wordsNeeded`, SAME_WORD map,
-   two-skill rule) if good profiles are skipped, or `job-seeking.ts`
-   patterns if a phrasing is missed.
-2. Possible follow-ups, not started: mention the job-seeking status in the
-   AI outreach draft context; show the badge on pipeline overview cards;
-   server corpus listing (`NEXT_PUBLIC_ENABLE_CORPUS_SERVER_READ`, off) has
-   no availability sort/filter yet (UI hides the filter there).
-3. Carried over from shift 473: Chrome extension ARIA address ->
-   http://localhost:3010 (popup > Settings, empty the pairing code, Save,
-   reload /settings#linkedin, "Connect in one click").
-4. Carried over: optional extension UX fix (tell the page the extension
-   serves another ARIA address); autopilot on :3010 only when the owner asks
-   (`AGENTS_ENABLED`, `AGENTS_LINKEDIN_ALLOWLIST`, agents service with
-   image `aria-odoo-e2e-app:local`).
-5. Rebuilding :3010 after a code change: build `aria-odoo-e2e-app:local`
-   only (never `aria-sourcing-app:local`), same project/ports/override.
-6. Carried over: ADR 0003 review, DPO on the Odoo erasure rule, IT
-   prerequisites, Odoo follow-ups (.scratch/odoo-integration/spec.md).
+1. Owner: one real LinkedIn search on :3010
+   (`.scratch/presentation-polish/issues/01-owner-live-linkedin-check.md`),
+   after checking the Anthropic key / web search (refused on an older run).
+2. Owner decision: "Add the LinkedIn profile I am looking at" from the
+   extension (`issues/02-linkedin-clip-from-browser.md`).
+3. Before Azure scale-out: `issues/03-azure-scale-out.md`. When access
+   arrives: path A of the runbook (VM + Compose).
+4. Optional: `issues/04-more-free-sources.md`; mention job-seeking in the AI
+   outreach draft context; badge on pipeline cards (carried over).
+5. Carried over: Chrome extension ARIA address -> http://localhost:3010;
+   autopilot on :3010 only when the owner asks; ADR 0003 review, DPO on the
+   Odoo erasure rule, IT prerequisites.
 
 ## Decisions made (don't relitigate)
+
+- Owner 2026-12-04 (shift 475): presentation of ARIA in about three weeks;
+  six asks tracked in `.scratch/presentation-polish/spec.md` (Azure prep,
+  LinkedIn sourcing quality and location, free sources, proactive brief,
+  UX, no Odoo mentions when not used).
+- Shift 475 design choices (agent, within the owner's asks): a LinkedIn,
+  GitHub or Stack Overflow profile whose stated place or LinkedIn country
+  page is outside the brief's search area is SKIPPED with a reason; no
+  place shown = kept (neutral score); a profile added by name is never
+  refused for its place. Default radius 40 km on-site, 50 km hybrid or
+  unspecified; the campaign can set 25-200 km or the whole country.
+  Brief insights never change the brief without a click. Odoo shows on a
+  campaign only when it is linked to an Odoo job (linking in Settings >
+  Odoo or "Import from Odoo").
 
 - Owner 2026-12-03 (shift 474): LinkedIn sourcing puts people looking for a
   job first ("still write to the others"). Job-seeking is a ranking signal,
@@ -174,6 +191,22 @@ status: linkedin-quality-shipped-on-3010
   recorded on synthetic demo profiles (owner, 2026-11-02).
 
 ## Watch out
+
+- Search area (shift 475): `src/lib/geo/gazetteer.ts` is offline and finite;
+  a city it does not know makes the brief's area unknown (nothing filtered,
+  the brief shows "ARIA does not recognise ..."). Common-word city names
+  (Nice, Tours, Reading...) count only when capitalised. LinkedIn country
+  subdomains are treated as the member's country (a hint, weaker than a
+  stated place).
+- `JobAnalysis` gained `searchRadiusKm` and `titleVariants`; any new field
+  must also go into `sanitizeJobAnalysis` (store/campaign-actions.ts) and
+  `JobAnalysisSchema` (sourcing-agent-contract.ts, strict).
+- The brief extraction prompt's JSON shape must stay between line 2 and
+  "TEXT:" (tests/ai-provider.mts parses it); guidance goes in line 1.
+- The campaign page Validation list is now computed live
+  (`deriveValidationWarnings` + stored notes with field "Brief").
+- Stack Overflow source: 300 requests/day per server address without
+  `STACKEXCHANGE_KEY`; one run makes up to 7 calls.
 - LinkedIn role check (`lead-relevance.ts`): a test or fixture that sources
   a role different from its campaign's `jobAnalysis.title` now gets zero
   LinkedIn candidates; give the fixture a matching headline. The seed
