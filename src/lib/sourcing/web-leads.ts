@@ -191,11 +191,17 @@ export function cleanSnippet(text: string): string {
 /** A place written anywhere in result text the way LinkedIn writes it:
  *  "Greater Lyon Area", "Lyon et périphérie", "Région de Paris",
  *  "Brindas, Auvergne-Rhône-Alpes, France". */
+// Words are letters and apostrophes; spaces and hyphens only separate them,
+// with bounded repetition: no two ways to match the same text (a nested
+// "[letters-]+ (?:[ -][letters-]+)*" backtracks exponentially on a long
+// hyphenated line and froze a live run, shift 475).
+const WORD = "[\\p{Lu}][\\p{L}']*";
+const NAME = `${WORD}(?:[ -]${WORD}){0,4}`;
 const PLACE_PHRASES = [
-  /\bGreater [\p{Lu}][\p{L}'-]+(?: [\p{Lu}][\p{L}'-]+)? (?:Metropolitan )?(?:Area|Region)\b/u,
-  /[\p{Lu}][\p{L}'-]+(?:[ -][\p{Lu}][\p{L}'-]+)* et p[ée]riph[ée]rie/u,
-  /\bR[ée]gion de [\p{Lu}][\p{L}'-]+/u,
-  /[\p{Lu}][\p{L}'-]+(?:[ -][\p{Lu}][\p{L}'-]+)*, [\p{Lu}][\p{L}'-]+(?:[ -][\p{L}'-]+)*, (?:France|Belgique|Belgium|Suisse|Switzerland|Luxembourg|Monaco|Maroc|Morocco|Tunisie|Tunisia|Canada|Espagne|Spain|Portugal|Italie|Italy|Allemagne|Germany|United Kingdom|Royaume-Uni|Netherlands|Pays-Bas)\b/u,
+  new RegExp(`\\bGreater ${WORD}(?: ${WORD})? (?:Metropolitan )?(?:Area|Region)\\b`, "u"),
+  new RegExp(`${NAME} et p[ée]riph[ée]rie`, "u"),
+  new RegExp(`\\bR[ée]gion de ${WORD}`, "u"),
+  new RegExp(`${NAME}, ${WORD}(?:[ -]\\p{L}[\\p{L}']*){0,4}, (?:France|Belgique|Belgium|Suisse|Switzerland|Luxembourg|Monaco|Maroc|Morocco|Tunisie|Tunisia|Canada|Espagne|Spain|Portugal|Italie|Italy|Allemagne|Germany|United Kingdom|Royaume-Uni|Netherlands|Pays-Bas)\\b`, "u"),
 ];
 
 export function placeInText(text: string): string {

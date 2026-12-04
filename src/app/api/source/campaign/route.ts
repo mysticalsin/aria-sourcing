@@ -103,8 +103,10 @@ export async function POST(req: NextRequest) {
     const saved = await loadUnifiedJob(auth.workspaceId, input.runId);
     if (!saved) throw new Error("Run could not be read.");
     return json({ ok: true, run: publicSourcingJob(saved, auth.actorId, auth.administrator) });
-  } catch {
+  } catch (err) {
     // Do not leak database/provider messages or campaign PII in server errors.
+    // The server log keeps the cause (our own messages and the error type).
+    console.error(JSON.stringify({ event: "campaign_sourcing_failed", error: err instanceof Error ? `${err.name}: ${err.message}`.slice(0, 200) : "unknown" }));
     return json({ ok: false, error: "Sourcing paused. Resume the saved run. If the brief changed, close this run and review a new search." }, 503);
   }
 }

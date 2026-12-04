@@ -131,3 +131,20 @@ test("the plan sweeps the towns of the area", () => {
   for (const town of ["Villeurbanne", "Écully"]) assert.ok(plan.searches.some((q) => q.endsWith(` ${town}`)), town);
   assert.ok(!plan.searches.some((q) => / Grenoble$/.test(q)));
 });
+
+test("place reading stays linear on hostile result text (no catastrophic backtracking)", () => {
+  const hostile = [
+    "Abc" + "-Def".repeat(60) + " end",
+    "Kubernetes" + "-Docker-Terraform".repeat(40) + ", x",
+    "Lyon" + " Et".repeat(200) + " périph",
+    ("Aaaa Bbbb ".repeat(50)) + ", " + "Cccc-".repeat(80) + "x",
+  ];
+  for (const text of hostile) {
+    const t0 = Date.now();
+    placeInText(text);
+    extractLead({ url: "https://www.linkedin.com/in/x-y", title: `X Y - ${text.slice(0, 300)} | LinkedIn`, snippet: text }, "LinkedIn");
+    assert.ok(Date.now() - t0 < 200, `slow on: ${text.slice(0, 40)}`);
+  }
+  assert.equal(placeInText("Saint-Priest, Auvergne-Rhône-Alpes, France · 500 relations"), "Saint-Priest, Auvergne-Rhône-Alpes, France");
+  assert.equal(placeInText("Boulogne-Billancourt, Île-de-France, France"), "Boulogne-Billancourt, Île-de-France, France");
+});
