@@ -65,7 +65,7 @@ export async function POST(req: NextRequest) {
       for (const source of input.sources) {
         const cleared = source.source === "WebSearch"
           ? clearWebSearchDiscovery({ query: source.query }, campaign)
-          : clearDiscoveryCriteria("GitHub", { query: source.query }, campaign);
+          : clearDiscoveryCriteria(source.source === "StackOverflow" ? "Stack Overflow" : "GitHub", { query: source.query }, campaign);
         if (!cleared.ok) return json({ ok: false, error: cleared.error }, 422);
       }
       // Missing configuration is explicit before launch, with no silent fallback.

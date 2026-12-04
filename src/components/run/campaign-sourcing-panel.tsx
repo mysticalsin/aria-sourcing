@@ -11,6 +11,7 @@ import { shortlistIdentity } from "@/lib/sourcing/shortlist-preview";
 import { GITHUB_MAX_LIMIT, SOURCE_LABELS, webSearchBudget, type PublicSourcingJob, type SourceChoice } from "@/lib/sourcing/unified-contract";
 import { defaultWebSearchQuery, linkedInSearchPlan, previousWebSearchRuns } from "@/lib/sourcing/linkedin-search-plan";
 import { geoTargetForJob } from "@/lib/geo/target";
+import { stackOverflowQuery } from "@/lib/sourcing/stack-overflow-tags";
 import type { Candidate } from "@/lib/types";
 import { Linkedin } from "lucide-react";
 import { CandidateAvatar } from "@/components/candidates/candidate-avatar";
@@ -49,6 +50,8 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
   oldBoolean.current = campaign?.sourcingStrategy.linkedinBoolean;
   const [webQuery, setWebQuery] = React.useState(defaultLinkedinQuery);
   const [githubQuery, setGithubQuery] = React.useState(campaign?.sourcingStrategy.githubQueries[0]?.query ?? "");
+  const [stack, setStack] = React.useState(false);
+  const [stackQuery, setStackQuery] = React.useState(() => stackOverflowQuery(campaign?.jobAnalysis.requiredSkills ?? []));
   const [limit, setLimit] = React.useState(6);
   const current = runs.find((r) => r.status === "active") ?? runs[0];
   const enabled = can(role, "source") && workspaceStatus.phase === "ready";
@@ -66,7 +69,9 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
           const previous = body.runs[0] as PublicSourcingJob;
           const ws = previous.steps.find((s) => s.source === "WebSearch");
           const gh = previous.steps.find((s) => s.source === "GitHub");
-          setWeb(Boolean(ws)); setGithub(Boolean(gh));
+          const so = previous.steps.find((s) => s.source === "StackOverflow");
+          setWeb(Boolean(ws)); setGithub(Boolean(gh)); setStack(Boolean(so));
+          if (so) setStackQuery(so.query);
           // An earlier run's own query is kept, unless it was the old boolean default.
           if (ws && ws.query !== oldBoolean.current) setWebQuery(ws.query);
           if (gh) setGithubQuery(gh.query);
@@ -115,6 +120,7 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
       const sources: SourceChoice[] = [];
       if (web) sources.push({ source: "WebSearch", query: webQuery.trim(), limit });
       if (github) sources.push({ source: "GitHub", query: githubQuery.trim(), limit });
+      if (stack) sources.push({ source: "StackOverflow", query: stackQuery.trim(), limit });
       launchKey.current ??= crypto.randomUUID();
       await mutate({ action: "start", campaignId, sources, requestKey: launchKey.current });
       launchKey.current = null; setPaused(false); onClose();
@@ -166,9 +172,12 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
           <p className="text-xs text-muted">Claude searches public LinkedIn profiles indexed by a search engine, local results first. Profiles whose headline does not show the role (recruiters, students, other jobs) and profiles located outside the search area are left out, with the reason below; people looking for a job come first. No LinkedIn login. You get name, headline and profile link; contact details and experience stay to verify. Uses your Anthropic key: up to {Math.min(16, webSearchBudget(limit) + 5)} searches at $0.01 each, plus the tokens to read them.</p></>}
         <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={github} onChange={(e) => setGithub(e.target.checked)} />GitHub public profiles</label>
         {github && <Field label="GitHub search" htmlFor={`${idBase}-github`}><Input id={`${idBase}-github`} value={githubQuery} maxLength={256} onChange={(e) => setGithubQuery(e.target.value)} /></Field>}
-        <Field label={`Maximum profiles per source (LinkedIn up to 50, GitHub up to ${GITHUB_MAX_LIMIT})`} htmlFor={`${idBase}-limit`}><Input id={`${idBase}-limit`} type="number" min={1} max={50} value={limit} onChange={(e) => setLimit(Number(e.target.value))} /></Field>
-        <p className="text-sm text-muted">Up to {(web ? limit : 0) + (github ? Math.min(limit, GITHUB_MAX_LIMIT) : 0)} profiles. Duplicates and exclusions can reduce your shortlist.{web ? "" : " No model is required."}</p>
-        <Button onClick={() => void start()} loading={busy} disabled={busy || !campaignReady || !loaded || (!web && !github) || (web && (!hasAnthropic || !webQuery.trim())) || (github && !githubQuery.trim()) || !Number.isInteger(limit) || limit < 1 || limit > 50}>Start reviewed search</Button>
+        <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={stack} onChange={(e) => setStack(e.target.checked)} />Stack Overflow top answerers (free)</label>
+        {stack && <><Field label="Stack Overflow tags (up to 3)" htmlFor={`${idBase}-stack`}><Input id={`${idBase}-stack`} value={stackQuery} maxLength={120} onChange={(e) => setStackQuery(e.target.value)} placeholder="python apache-spark" /></Field>
+          <p className="text-xs text-muted">People who answered the most questions on these tags, this month and all time, through the public Stack Exchange API. They have shown the skill in public; their stated location is checked against the search area. No email; profile link only. No AI cost.</p></>}
+        <Field label={`Maximum profiles per source (LinkedIn up to 50, GitHub and Stack Overflow up to ${GITHUB_MAX_LIMIT})`} htmlFor={`${idBase}-limit`}><Input id={`${idBase}-limit`} type="number" min={1} max={50} value={limit} onChange={(e) => setLimit(Number(e.target.value))} /></Field>
+        <p className="text-sm text-muted">Up to {(web ? limit : 0) + (github ? Math.min(limit, GITHUB_MAX_LIMIT) : 0) + (stack ? Math.min(limit, GITHUB_MAX_LIMIT) : 0)} profiles. Duplicates and exclusions can reduce your shortlist.{web ? "" : " No model is required."}</p>
+        <Button onClick={() => void start()} loading={busy} disabled={busy || !campaignReady || !loaded || (!web && !github && !stack) || (web && (!hasAnthropic || !webQuery.trim())) || (github && !githubQuery.trim()) || (stack && !stackQuery.trim()) || !Number.isInteger(limit) || limit < 1 || limit > 50}>Start reviewed search</Button>
       </div>}
       {current && <div aria-live="polite" className="space-y-3">
         {active && <SourcingScan job={current} />}

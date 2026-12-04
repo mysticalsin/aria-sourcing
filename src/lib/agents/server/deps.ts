@@ -72,7 +72,7 @@ export function tickDeps(svc: Svc): TickDeps {
         for (const source of plan) {
           const cleared = source.source === "WebSearch"
             ? clearWebSearchDiscovery({ query: source.query }, campaign)
-            : clearDiscoveryCriteria("GitHub", { query: source.query }, campaign);
+            : clearDiscoveryCriteria(source.source === "StackOverflow" ? "Stack Overflow" : "GitHub", { query: source.query }, campaign);
           if (!cleared.ok) return { ok: false, reason: cleared.error };
         }
         const job = await startUnifiedJob({ workspaceId: row.workspace_id, actorId: row.owner_id, campaignId: row.campaign_id,

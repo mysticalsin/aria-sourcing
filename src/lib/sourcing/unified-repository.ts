@@ -47,7 +47,7 @@ export function serviceUnifiedRepository(workspaceId: string, actorId: string, r
     },
     async reserve(source, key, campaign) {
       const { data, error } = await service.rpc("begin_provider_run", { p_workspace_id: workspaceId,
-        p_provider: { WebSearch: "ClaudeWebSearch", GitHub: "GitHub" }[source], p_external_run_id: key, p_campaign_id: campaign });
+        p_provider: { WebSearch: "ClaudeWebSearch", GitHub: "GitHub", StackOverflow: "StackExchange" }[source], p_external_run_id: key, p_campaign_id: campaign });
       if (error || !data?.ok || typeof data.run_id !== "string") throw new Error("Daily provider quota is reached or unavailable.");
       return data.run_id as string;
     },

@@ -3,13 +3,14 @@ import type { Campaign } from "@/lib/types";
 
 export const SourceChoiceSchema = z.object({
   // WebSearch: public LinkedIn profiles found through Claude's web search.
-  source: z.enum(["WebSearch", "GitHub"]),
+  // StackOverflow: top answerers on the role's tags (public Stack Exchange API).
+  source: z.enum(["WebSearch", "GitHub", "StackOverflow"]),
   query: z.string().trim().min(1).max(256),
   // LinkedIn via web search up to 50 profiles; GitHub is capped at 20
   // (orderedSteps), each profile costs one call of its hourly quota.
   limit: z.number().int().min(1).max(50),
 }).strict();
-export const SourcePlanSchema = z.array(SourceChoiceSchema).min(1).max(2)
+export const SourcePlanSchema = z.array(SourceChoiceSchema).min(1).max(3)
   .refine((sources) => new Set(sources.map((s) => s.source)).size === sources.length);
 export type SourceChoice = z.infer<typeof SourceChoiceSchema>;
 /** A saved step can still name "LinkedIn": the Apify source, retired by the
@@ -42,6 +43,7 @@ export function campaignSourcingBasis(campaign: Campaign): Record<string, unknow
 export const SOURCE_LABELS: Record<StoredSource, string> = {
   WebSearch: "LinkedIn via web search",
   GitHub: "GitHub",
+  StackOverflow: "Stack Overflow top answerers",
   LinkedIn: "LinkedIn via Apify (retired)",
 };
 /** Claude web searches for one run: the reviewed query, the planned
@@ -50,11 +52,12 @@ export const SOURCE_LABELS: Record<StoredSource, string> = {
 export function webSearchBudget(limit: number): number {
   return Math.min(12, Math.max(6, Math.ceil(limit / 4) + 4));
 }
+/** GitHub and Stack Overflow: each profile costs a call of a free quota. */
 export const GITHUB_MAX_LIMIT = 20;
-const SOURCE_ORDER: SourceChoice["source"][] = ["WebSearch", "GitHub"];
+const SOURCE_ORDER: SourceChoice["source"][] = ["WebSearch", "GitHub", "StackOverflow"];
 export function orderedSteps(plan: SourceChoice[]): SourceStep[] {
   return [...plan].sort((a, b) => SOURCE_ORDER.indexOf(a.source) - SOURCE_ORDER.indexOf(b.source))
-    .map((s) => ({ ...s, limit: s.source === "GitHub" ? Math.min(s.limit, GITHUB_MAX_LIMIT) : s.limit,
+    .map((s) => ({ ...s, limit: s.source === "WebSearch" ? s.limit : Math.min(s.limit, GITHUB_MAX_LIMIT),
       status: "queued", found: 0, added: 0, duplicates: 0, excluded: 0 }));
 }
 /** Exclusion reasons grouped for the run panel, most frequent first. A

@@ -1,6 +1,8 @@
 import "server-only";
 import type { SourcingWorkspace, UnifiedProviders } from "./unified-run";
 import { searchGithubUsers } from "./github";
+import { searchStackOverflow } from "./stack-overflow";
+import { tagsOf } from "./stack-overflow-tags";
 import { searchLinkedInWithClaude, webSearchAnthropicConfig } from "./claude-web-search";
 import { validateSourcingQuery } from "./query-policy";
 import { linkedInSearchPlan, placePhrases, searcherLocation } from "./linkedin-search-plan";
@@ -19,6 +21,7 @@ export function unifiedProviders(
 ): UnifiedProviders {
   return {
     github: (clearance, query, count, signal) => searchGithubUsers(clearance, query, count, process.env.GITHUB_TOKEN ?? "", signal),
+    stackOverflow: (clearance, query, count, signal) => searchStackOverflow(clearance, tagsOf(query), count, process.env.STACKEXCHANGE_KEY ?? "", signal),
     webSearch: async (clearance, query, count, campaign, signal, offset = 0) => {
       const config = webSearchAnthropicConfig((await readWorkspace()).state.settings);
       const key = config ? await resolveAnthropicKey(config.apiKeyId) : "";

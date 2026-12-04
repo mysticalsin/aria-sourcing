@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Campaign, WorkspaceState } from "@/lib/types";
 import { evaluateNeedReadiness } from "@/lib/needs/readiness";
 import { mapGithubCandidates, mapWebSearchCandidates, type SourceResult } from "./candidate-mappers";
-import { extractLead, type SearchHit } from "./web-leads";
+import { extractLead, type SearchHit, type WebLead } from "./web-leads";
 import { canonicalLinkedInProfileUrl } from "./claude-web-search";
 import { compareForOutreach } from "./job-seeking";
 import { previousWebSearchRuns } from "./linkedin-search-plan";
@@ -29,6 +29,8 @@ export interface UnifiedProviders {
   github(clearance: ProviderClearance, query: string, count: number, signal: AbortSignal): Promise<GithubUser[]>;
   /** Claude web search over public LinkedIn profiles; resolves the key and records spend. */
   webSearch(clearance: ProviderClearance, query: string, count: number, campaign: Campaign, signal: AbortSignal, offset?: number): Promise<{ ok: true; hits: SearchHit[] } | { ok: false; error: string }>;
+  /** Stack Overflow top answerers on the query's tags (public API). */
+  stackOverflow?(clearance: ProviderClearance, query: string, count: number, signal: AbortSignal): Promise<WebLead[]>;
 }
 export function reviewedCampaign(workspace: SourcingWorkspace, id: string): Campaign {
   const campaign = workspace.state.campaigns.find((c) => c.id === id);
@@ -104,7 +106,7 @@ export async function advanceUnifiedRun(job: CampaignSourcingJob, repo: UnifiedR
   const campaign = currentCampaign(ws, job);
   const clearance = step.source === "WebSearch"
     ? clearWebSearchDiscovery({ query: step.query }, campaign)
-    : clearDiscoveryCriteria("GitHub", { query: step.query }, campaign);
+    : clearDiscoveryCriteria(step.source === "StackOverflow" ? "Stack Overflow" : "GitHub", { query: step.query }, campaign);
   if (!clearance.ok) { step.status = "failed"; step.error = clearance.error; await finish(); return; }
   if (interruptedStart) {
     step.status = "uncertain";
@@ -127,6 +129,31 @@ export async function advanceUnifiedRun(job: CampaignSourcingJob, repo: UnifiedR
     }
     step.found = users.length; step.status = "completed";
     await finish((state, c) => mapGithubCandidates(users, c, step.query, state.candidates, effectiveWeights(c.scoringWeights, state.skills)));
+    if (step.providerRunId) await repo.settle(step.providerRunId, true);
+    return;
+  }
+
+  if (step.source === "StackOverflow") {
+    let leads: WebLead[];
+    try {
+      if (!providers.stackOverflow) throw new Error("unavailable");
+      step.providerRunId ??= await repo.reserve(step.source, `campaign:${job.id}:stackoverflow`, job.campaign_id);
+      await repo.bind(job, token, steps);
+      currentCampaign(await repo.readWorkspace(), job);
+      leads = await providers.stackOverflow(clearance.clearance, step.query, step.limit, AbortSignal.timeout(45_000));
+    } catch {
+      step.status = "failed"; step.error = "Stack Overflow search failed or its daily quota was reached. Retry with a new run later.";
+      if (step.providerRunId) await repo.settle(step.providerRunId, false);
+      await finish(); return;
+    }
+    step.found = leads.length; step.status = "completed";
+    await finish((state, c) => {
+      const mapped = mapWebSearchCandidates(leads, c, step.query, "Stack Overflow", state.candidates, effectiveWeights(c.scoringWeights, state.skills));
+      const ranked = [...mapped.accepted].sort(compareForOutreach);
+      mapped.accepted = ranked.slice(0, step.limit);
+      for (const extra of ranked.slice(step.limit)) mapped.skipped.push({ name: extra.name, reason: "Beyond the requested number of profiles" });
+      return mapped;
+    });
     if (step.providerRunId) await repo.settle(step.providerRunId, true);
     return;
   }

@@ -6,6 +6,8 @@ export const SOURCING_PROVIDER_HOSTS = Object.freeze({
   DuckDuckGo: "api.duckduckgo.com",
   // Claude's server-side web search: the search runs at Anthropic, not here.
   Anthropic: "api.anthropic.com",
+  // Public Stack Exchange API (top answerers on the role's tags).
+  "Stack Overflow": "api.stackexchange.com",
 } as const);
 
 export type SourcingProvider = keyof typeof SOURCING_PROVIDER_HOSTS;
