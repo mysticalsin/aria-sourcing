@@ -31,6 +31,8 @@ import { useActions, useCampaigns, useHydrated, useSettings } from "@/lib/store"
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { OdooImportButton, linkCampaignToOdooJob, type ImportedOdooJob } from "@/components/odoo/odoo-import-button";
 import { SearchAreaFields } from "@/components/campaigns/search-area-fields";
+import { BriefInsightsCard } from "@/components/campaigns/brief-insights-card";
+import { briefInsights } from "@/lib/needs/brief-insights";
 import {
   copyToClipboard,
   formatPercent,
@@ -121,6 +123,16 @@ export function SingleRoleIntake() {
     () => (job ? deriveValidationWarnings(job) : []),
     [job],
   );
+  // What ARIA noticed (rules + the brief reader), recomputed as the brief is
+  // edited; an applied suggestion disappears because its condition is gone.
+  const [dismissedInsights, setDismissedInsights] = useState<Set<string>>(() => new Set());
+  const insights = React.useMemo(
+    () => (job && parsed
+      ? briefInsights(job, { ai: parsed.insights, suggestedTitleVariants: parsed.suggestedTitleVariants })
+        .filter((i) => !dismissedInsights.has(i.id))
+      : []),
+    [job, parsed, dismissedInsights],
+  );
 
   /** Enrichment on top of the heuristic parse above — never blocks or replaces it.
    * The server-owned Dust authority decides whether an agent is locked; any
@@ -194,6 +206,7 @@ export function SingleRoleIntake() {
     setParsing(false);
     setParsed(result);
     setJob(result.jobAnalysis);
+    setDismissedInsights(new Set());
     setSenderName(result.sender.name);
     setSenderEmail(result.sender.email);
     maybeRunDustJdAnalysis(jd, email);
@@ -273,7 +286,12 @@ export function SingleRoleIntake() {
       if (!proceed) return;
     }
 
-    const campaign = actions.createCampaignFromAnalysis(job, {
+    // Open questions and risks stay on the campaign's validation list, so
+    // they can still be raised with the hiring manager after creation.
+    const openNotes = insights
+      .filter((i) => i.kind !== "suggestion")
+      .map((i) => ({ field: "Brief", severity: i.kind === "risk" ? ("warning" as const) : ("info" as const), message: i.message }));
+    const campaign = actions.createCampaignFromAnalysis({ ...job, validationWarnings: [...liveValidationWarnings, ...openNotes] }, {
       hiringManager: senderName.trim(),
       hiringManagerEmail,
     });
@@ -294,7 +312,7 @@ export function SingleRoleIntake() {
     if (odooJob) {
       const linked = await linkCampaignToOdooJob(campaign.id, odooJob.jobId);
       if (!linked.ok) {
-        toast({ title: "Campaign not linked to Odoo", description: `${linked.error} Link it from the campaign page.`, variant: "warning" });
+        toast({ title: "Campaign not linked to Odoo", description: `${linked.error} Link it in Settings > Odoo.`, variant: "warning" });
       }
     }
     router.push(`/campaigns/${campaign.id}`);
@@ -694,6 +712,12 @@ export function SingleRoleIntake() {
                   )}
                 </CardBody>
               </Card>
+
+              <BriefInsightsCard
+                insights={insights}
+                onApply={(insight) => insight.patch && patchJob(insight.patch)}
+                onDismiss={(insight) => setDismissedInsights((prev) => new Set(prev).add(insight.id))}
+              />
 
               {/* Validation warnings — live, recomputed from the editable brief above */}
               {liveValidationWarnings.length > 0 && (

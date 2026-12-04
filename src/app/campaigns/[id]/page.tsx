@@ -40,6 +40,8 @@ import { AddCandidateButton } from "@/components/candidates/add-candidate-dialog
 import { CampaignSourcingPanel } from "@/components/run/campaign-sourcing-panel";
 import { SearchAreaFields } from "@/components/campaigns/search-area-fields";
 import { geoTargetForJob } from "@/lib/geo/target";
+import { BriefInsightsCard, useDismissedInsights } from "@/components/campaigns/brief-insights-card";
+import { briefInsights } from "@/lib/needs/brief-insights";
 import { CampaignAutopilotCard } from "@/components/agents/campaign-autopilot-card";
 import { CampaignOdooBar } from "@/components/odoo/campaign-odoo";
 import { applyConfidentiality, hasOutreachPurpose } from "@/lib/confidential";
@@ -422,6 +424,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
   const [sourceBatchKey, setSourceBatchKey] = React.useState(0);
   const [bookingCandidateId, setBookingCandidateId] = React.useState<string | null>(null);
   const [editingJd, setEditingJd] = React.useState(false);
+  const [dismissedInsights, dismissInsight] = useDismissedInsights(id);
   const [editingWeights, setEditingWeights] = React.useState(false);
   // "Watch Aria Work" panel — remounted (via runToken as its key) on every
   // "Run Aria" click so each click starts a genuinely fresh, replayable run.
@@ -869,6 +872,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
     { label: "Avg match", value: m.avgMatchScore, hint: "Mean fit score", icon: <Target />, tone: scoreTone(m.avgMatchScore) },
   ];
 
+  const jdInsights = briefInsights(jd).filter((i) => !dismissedInsights.has(i.id));
   const jdItems: { label: string; value: React.ReactNode }[] = [
     { label: "Title", value: jd.title },
     { label: "Department", value: jd.department },
@@ -1169,6 +1173,16 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
       {/* JD Analysis */}
       <TabPanel value="jd" active={tab === "jd"} idBase={idBase}>
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+          {jdInsights.length > 0 && (
+            <div className="lg:col-span-3">
+              <BriefInsightsCard
+                insights={jdInsights}
+                readOnly={!can(role, "source")}
+                onApply={(insight) => insight.patch && handleSaveJd(insight.patch)}
+                onDismiss={(insight) => dismissInsight(insight.id)}
+              />
+            </div>
+          )}
           <Card className="lg:col-span-2">
             <CardHeader className="flex items-center justify-between gap-3">
               <div>

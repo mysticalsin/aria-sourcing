@@ -7,6 +7,7 @@ import { detectLanguage, outreachStrings, REPLY_LEXICON } from "./i18n";
 import { evaluateNeedReadiness } from "./needs/readiness";
 import { detectWorkMode } from "./needs/work-mode";
 import { resolvePlace } from "./geo/places";
+import type { AiBriefInsight } from "./needs/brief-insights";
 import type {
   Booking,
   Campaign,
@@ -217,6 +218,10 @@ export interface ParsedIntake {
    *  Attached client-side, after the fact, by the intake page; absent unless a
    *  Dust agent is configured and locked for this task. */
   dustAnalysis?: { agentId: string; text: string } | null;
+  /** What the brief reader noticed (cloud parse only), each quoting the brief. */
+  insights?: AiBriefInsight[];
+  /** Other titles for the role the reader proposes; offered, never applied. */
+  suggestedTitleVariants?: string[];
 }
 
 export function isMantuNeedEmail(text: string): boolean {

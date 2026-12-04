@@ -51,6 +51,16 @@ const properties = {
   teamSize: text,
   reportingTo: text,
   language: text,
+  titleVariants: texts,
+  insights: {
+    type: "array",
+    items: {
+      type: "object",
+      additionalProperties: false,
+      required: ["kind", "message", "quote"],
+      properties: { kind: oneOf(["question", "risk", "suggestion"]), message: text, quote: text },
+    },
+  },
 };
 
 export const INTAKE_OUTPUT_SCHEMA = {

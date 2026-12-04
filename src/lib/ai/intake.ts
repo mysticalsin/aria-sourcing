@@ -17,6 +17,7 @@ import {
 } from "@/lib/types";
 import { evaluateNeedReadiness } from "@/lib/needs/readiness";
 import { workModeStatedIn } from "@/lib/needs/work-mode";
+import type { AiBriefInsight } from "@/lib/needs/brief-insights";
 import { buildClarificationEmail, parseEmailAndJD, type ParsedIntake } from "@/lib/mock-ai";
 import { resolveAiProvider } from "./provider";
 import { aiGenerate } from "./generate";
@@ -88,13 +89,20 @@ interface LiveIntakeFields {
   teamSize?: string;
   reportingTo?: string;
   language?: string;
+  /** Suggestions for the recruiter, not facts from the text. */
+  titleVariants?: string[];
+  insights?: AiBriefInsight[];
 }
 
 /** Self-contained JSON-extraction prompt — carries its own output-format
  *  instructions, so it doesn't depend on a task-specific system prompt. */
 export function buildIntakeParsePrompt(text: string): string {
   return [
-    "Extract a structured hiring brief from the recruiter email / job description below.",
+    "Extract a structured hiring brief from the recruiter email / job description below. " +
+      "titleVariants are suggestions for the recruiter, not facts from the text. " +
+      "insights: up to 5 things the recruiter may not have anticipated and should decide: a contradiction in the brief, a missing fact that changes who to search (work place, level, must-have skills, language), or a consequence for the search (a rare skill combination, the location, notice periods, salary against the level). " +
+      "kind is question (to ask the hiring manager), risk (may make the search fail) or suggestion (a change to consider). " +
+      "Each message is one or two plain sentences to the recruiter; it proposes, it never decides. quote copies the brief's exact words the insight relies on, or \"\" when it is about something missing. No insight that merely restates a field.",
     "Reply with JSON only — no prose, no markdown fences, no commentary — matching exactly this shape " +
       '(use null for an unknown number, "" for an unknown string, [] for an unknown list; never invent ' +
       "specifics — names, numbers, companies — that aren't stated in the text):",
@@ -126,6 +134,8 @@ export function buildIntakeParsePrompt(text: string): string {
         teamSize: "string",
         reportingTo: "string",
         language: "ISO 639-1 code, e.g. en",
+        titleVariants: ["up to 4 other job titles people doing this job write on LinkedIn, in the brief's language and in English"],
+        insights: [{ kind: "question | risk | suggestion", message: "string", quote: "string" }],
       },
       null,
       2,
@@ -182,7 +192,23 @@ export function parseIntakeJson(text: string): LiveIntakeFields | null {
     teamSize: pickString(o.teamSize),
     reportingTo: pickString(o.reportingTo),
     language: pickString(o.language),
+    titleVariants: pickStringArray(o.titleVariants)?.map((t) => t.trim()).filter((t) => t && t.length <= 80).slice(0, 4),
+    insights: pickInsights(o.insights),
   };
+}
+
+function pickInsights(value: unknown): AiBriefInsight[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const kinds = new Set(["question", "risk", "suggestion"]);
+  return value
+    .filter((v): v is Record<string, unknown> => Boolean(v) && typeof v === "object")
+    .map((v) => ({
+      kind: typeof v.kind === "string" && kinds.has(v.kind) ? (v.kind as AiBriefInsight["kind"]) : null,
+      message: typeof v.message === "string" ? v.message.trim().slice(0, 400) : "",
+      quote: typeof v.quote === "string" ? v.quote.trim().slice(0, 200) : "",
+    }))
+    .filter((v): v is AiBriefInsight => v.kind !== null && v.message.length > 0)
+    .slice(0, 5);
 }
 
 function claimAppearsInSource(value: string | undefined, source: string): boolean {
@@ -287,6 +313,10 @@ export function groundLiveIntakeFields(
     teamSize: supported(fields.teamSize),
     reportingTo: supported(fields.reportingTo),
     language: supported(fields.language),
+    // Title variants are offered as suggestions, never applied, so they need
+    // not appear in the text; an insight that quotes the brief must quote it.
+    titleVariants: fields.titleVariants,
+    insights: fields.insights?.filter((i) => !i.quote || claimAppearsInSource(i.quote, source)),
   };
 }
 
@@ -438,5 +468,7 @@ export async function parseIntakeLive(
       seniority: fields.seniority ? 0.9 : mock.confidence.seniority,
     },
     extractionMode: "cloud",
+    ...(fields.insights?.length ? { insights: fields.insights } : {}),
+    ...(fields.titleVariants?.length ? { suggestedTitleVariants: fields.titleVariants } : {}),
   };
 }
