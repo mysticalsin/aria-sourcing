@@ -8,7 +8,7 @@ import { geoTargetForJob, locationVerdict } from "@/lib/geo/target";
 import type { WebLead, WebSearchPlatform } from "@/lib/sourcing/web-leads";
 import type { Campaign, Candidate, ScoringWeights } from "@/lib/types";
 import type { CandidateDedupeIdentity } from "@/lib/rules";
-import { genId, initialsFrom } from "@/lib/utils";
+import { genId, initialsFrom, wellFormedDeep } from "@/lib/utils";
 
 export interface SourceResult {
   accepted: Candidate[];
@@ -195,7 +195,8 @@ function scoreAndDedupe(
   });
   const scored = accepted.map((candidate) => {
     const { score, breakdown } = scoreCandidate(candidate, campaign.jobAnalysis, weights);
-    return { ...candidate, matchScore: score, matchBreakdown: breakdown };
+    // Any text from a provider is made well-formed before it is saved.
+    return wellFormedDeep({ ...candidate, matchScore: score, matchBreakdown: breakdown });
   });
   return { accepted: scored, skipped };
 }

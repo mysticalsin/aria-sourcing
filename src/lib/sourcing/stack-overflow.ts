@@ -10,6 +10,7 @@
 
 import { sourcingFetch, type ProviderClearance } from "@/lib/sourcing/provider-transport";
 import type { WebLead } from "@/lib/sourcing/web-leads";
+import { clip } from "@/lib/utils";
 
 export { stackOverflowQuery, stackOverflowTag, tagsOf } from "./stack-overflow-tags";
 
@@ -87,13 +88,13 @@ export async function searchStackOverflow(
     const website = str(user.website_url).trim();
     const tagList = [...entry.tags].join(", ");
     leads.push({
-      name: decode(str(user.display_name)).trim() || `Stack Overflow user ${id}`,
+      name: clip(decode(str(user.display_name)).trim(), 160) || `Stack Overflow user ${id}`,
       title: "",
       company: "",
       url: link,
       snippet: `Top answerer on Stack Overflow for ${tagList} · reputation ${reputation.toLocaleString("en")}` +
         (website ? ` · website ${website.slice(0, 120)}` : ""),
-      ...(location ? { location: location.slice(0, 120) } : {}),
+      ...(location ? { location: clip(location, 120) } : {}),
     });
     if (leads.length >= Math.max(count * 3, count)) break;
   }

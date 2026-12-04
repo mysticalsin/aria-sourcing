@@ -391,3 +391,25 @@ export function scoreTone(score: number): Tone {
   if (score >= 55) return "warning";
   return "danger";
 }
+
+/** The text without lone UTF-16 surrogates (half of an emoji or of a styled
+ *  letter like "𝐃"): Postgres refuses them in JSON and the whole save fails. */
+export function wellFormed(text: string): string {
+  return text.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "");
+}
+
+/** `text.slice(0, max)` that never cuts a character in half. */
+export function clip(text: string, max: number): string {
+  const cut = wellFormed(text).slice(0, max);
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
+}
+
+/** Every string inside a JSON-like value made well-formed (see wellFormed). */
+export function wellFormedDeep<T>(value: T): T {
+  if (typeof value === "string") return wellFormed(value) as T;
+  if (Array.isArray(value)) return value.map((v) => wellFormedDeep(v)) as T;
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, wellFormedDeep(v)])) as T;
+  }
+  return value;
+}

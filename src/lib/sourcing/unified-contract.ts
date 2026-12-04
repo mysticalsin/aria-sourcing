@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Campaign } from "@/lib/types";
+import { clip } from "@/lib/utils";
 
 export const SourceChoiceSchema = z.object({
   // WebSearch: public LinkedIn profiles found through Claude's web search.
@@ -70,7 +71,7 @@ export function orderedSteps(plan: SourceChoice[]): SourceStep[] {
 export function summarizeExclusions(skipped: { reason: string }[], max = 8): { reason: string; count: number }[] {
   const counts = new Map<string, number>();
   for (const { reason } of skipped) {
-    const key = reason.trim().slice(0, 200) || "Excluded";
+    const key = clip(reason.trim(), 200) || "Excluded";
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   return [...counts.entries()].map(([reason, count]) => ({ reason, count }))
@@ -96,5 +97,5 @@ export function excludedProfilesOf(skipped: { name: string; reason: string; url?
   return skipped
     .filter((x): x is { name: string; reason: string; url: string } => Boolean(x.url && PROFILE_LINK.test(x.url)) && !x.reason.startsWith("Duplicate"))
     .slice(0, max)
-    .map(({ name, url, reason }) => ({ name: name.slice(0, 120), url: url.slice(0, 300), reason: reason.slice(0, 200) }));
+    .map(({ name, url, reason }) => ({ name: clip(name, 120), url: clip(url, 300), reason: clip(reason, 200) }));
 }

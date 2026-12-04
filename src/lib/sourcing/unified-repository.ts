@@ -62,7 +62,10 @@ export function serviceUnifiedRepository(workspaceId: string, actorId: string, r
         p_steps: steps, p_status: jobStatus(steps), p_expected_updated_at: workspace.updatedAt, p_state: state ?? null });
       if (data?.reason === "state_conflict") return "conflict";
       if (data?.reason === "erased_candidates" && Array.isArray(data.blocked_ids)) return { blockedIds: data.blocked_ids as string[] };
-      if (error || data?.ok !== true) throw new Error("Results could not be committed. Resume the existing run after reviewing the campaign.");
+      if (error || data?.ok !== true) {
+        const why = typeof data?.reason === "string" ? data.reason : error?.code ?? error?.message?.slice(0, 120) ?? "unknown";
+        throw new Error(`Results could not be committed (${why}). Resume the existing run after reviewing the campaign.`);
+      }
       return "saved";
     },
   };

@@ -159,3 +159,27 @@ test("left-out people keep a safe profile link, duplicates and unsafe links are 
   ]);
   assert.deepEqual(list, [{ name: "Ana", url: "https://www.linkedin.com/in/ana-x", reason: "No headline to check against the role" }]);
 });
+
+test("styled-letter headlines never leave half a character (Postgres refuses it)", async () => {
+  const { clip, wellFormed } = await import("../src/lib/utils");
+  const styled = "𝐃𝐞𝐯𝐎𝐩𝐬";
+  assert.equal(clip(styled, 3), "𝐃");
+  assert.equal(wellFormed("ab\uD835"), "ab");
+  assert.equal(wellFormed("\uDC03x"), "x");
+  const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+  for (let pad = 0; pad < 4; pad++) {
+    // The old 300-character cut lands in the middle of "𝐃" for pad 0.
+    const snippet = "Data Engineer " + "a".repeat(285 + pad) + styled.repeat(3);
+    const lead = extractLead({ url: "https://www.linkedin.com/in/s-x", title: `Sam X - ${styled} ${"𝐋".repeat(120)} | LinkedIn`, snippet }, "LinkedIn");
+    const [cand] = mapWebSearchCandidates([lead], { ...campaign, jobAnalysis: { ...jd, location: "" } }, "q", "LinkedIn", []).accepted;
+    const strings: string[] = [];
+    const walk = (v: unknown): void => {
+      if (typeof v === "string") strings.push(v);
+      else if (Array.isArray(v)) v.forEach(walk);
+      else if (v && typeof v === "object") Object.values(v).forEach(walk);
+    };
+    walk([lead, cand ?? null]);
+    assert.ok(cand, `pad ${pad}: the profile is kept`);
+    assert.ok(strings.every((x) => !lone.test(x)), `pad ${pad}`);
+  }
+});

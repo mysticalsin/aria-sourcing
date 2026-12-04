@@ -6,6 +6,7 @@ import { webSearchBudget } from "./unified-contract";
 import type { SearchHit } from "./web-leads";
 import { detectJobSeeking } from "./job-seeking";
 import { countryFromLinkedInUrl } from "@/lib/geo/places";
+import { clip, wellFormed } from "@/lib/utils";
 import { jobSeekerQueries } from "./linkedin-search-plan";
 
 export { jobSeekerQueries };
@@ -106,7 +107,7 @@ function addUsage(total: AnthropicUsage, raw: unknown): void {
 }
 
 /** LinkedIn titles read "Name – Title – Company | LinkedIn"; extractLead splits on " - ". */
-const normalizeTitle = (title: string) => title.replace(/\s+[–—]\s+/g, " - ").trim();
+const normalizeTitle = (title: string) => wellFormed(title).replace(/\s+[–—]\s+/g, " - ").trim();
 
 export async function searchLinkedInWithClaude(clearance: ProviderClearance, key: string, request: WebSearchRequest): Promise<WebSearchOutcome> {
   const usage: AnthropicUsage = {};
@@ -173,7 +174,7 @@ export async function searchLinkedInWithClaude(clearance: ProviderClearance, key
         for (const citation of block.citations.filter(isRecord)) {
           const url = typeof citation.url === "string" ? canonicalLinkedInProfileUrl(citation.url) : null;
           if (!url || typeof citation.cited_text !== "string") continue;
-          cited.set(url, `${cited.get(url) ?? ""} ${citation.cited_text}`.trim());
+          cited.set(url, wellFormed(`${cited.get(url) ?? ""} ${citation.cited_text}`).trim());
         }
       }
     }
@@ -192,7 +193,7 @@ export async function searchLinkedInWithClaude(clearance: ProviderClearance, key
     .map(([url, value]) => ({ url, ...value, rank: seeking(url, value.title) }))
     .sort((x, y) => y.rank - x.rank || Number(cited.has(y.url)) - Number(cited.has(x.url)) || x.order - y.order)
     .slice(0, webSearchHitCap(request.limit))
-    .map(({ url, title, countryHint }) => ({ url, title, snippet: (cited.get(url) ?? "").slice(0, 400), ...(countryHint ? { countryHint } : {}),
+    .map(({ url, title, countryHint }) => ({ url, title, snippet: clip(cited.get(url) ?? "", 400), ...(countryHint ? { countryHint } : {}),
       matchedQueries: [...(matched.get(url) ?? [])].slice(0, 8) }));
   return { ok: true, hits, searches: count(usage.server_tool_use?.web_search_requests) || queries.size, rejectedSearches, usage };
 }

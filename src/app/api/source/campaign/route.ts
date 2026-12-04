@@ -96,7 +96,8 @@ export async function POST(req: NextRequest) {
       if (error) throw new Error("Run could not be closed.");
     } else {
       const repo = unifiedRepository(auth.session, auth.workspaceId, auth.actorId, job.campaign_id);
-      try { await advanceUnifiedRun(job, repo, unifiedProviders(() => repo.readWorkspace(), (id) => resolveVaultSecret(id, "Anthropic"))); } catch {
+      try { await advanceUnifiedRun(job, repo, unifiedProviders(() => repo.readWorkspace(), (id) => resolveVaultSecret(id, "Anthropic"))); } catch (err) {
+        console.error(JSON.stringify({ event: "campaign_sourcing_advance_error", error: err instanceof Error ? `${err.name}: ${err.message}`.slice(0, 300) : "unknown" }));
         // Completion may have committed before a secondary quota receipt failed.
         const latest = await loadUnifiedJob(auth.workspaceId, input.runId);
         if (!latest || latest.status === "active") throw new Error("Sourcing paused.");

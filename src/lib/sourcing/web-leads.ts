@@ -11,6 +11,7 @@
 import type { JobSeekingSignal, SourcePlatform } from "@/lib/types";
 import { isPlaceOnly, resolvePlace } from "@/lib/geo/places";
 import { detectJobSeeking } from "./job-seeking";
+import { clip, wellFormed } from "@/lib/utils";
 
 export interface SearchHit {
   title: string;
@@ -109,7 +110,7 @@ function looksLikeSlug(s: string): boolean {
  * doesn't find a clean "Name - Title - Company" pattern.
  */
 export function extractLead(hit: SearchHit, platform: WebSearchPlatform): WebLead {
-  const cleanedTitle = hit.title.replace(TITLE_SUFFIX_PATTERNS[platform], "").trim();
+  const cleanedTitle = wellFormed(hit.title).replace(TITLE_SUFFIX_PATTERNS[platform], "").trim();
   // "#OpenToWork" / "En recherche active" segments say the person is looking;
   // they are neither a title nor a company (the signal is kept below).
   const parts = cleanedTitle
@@ -124,7 +125,7 @@ export function extractLead(hit: SearchHit, platform: WebSearchPlatform): WebLea
   const name =
     (rawName && !looksLikeSlug(rawName) ? rawName : nameFromSlug(hit.url)) ||
     rawName ||
-    cleanedTitle.slice(0, 60) ||
+    clip(cleanedTitle, 60) ||
     "Unknown";
   let title = parts[1] ?? "";
   let company = parts[2] ?? "";
@@ -163,8 +164,8 @@ export function extractLead(hit: SearchHit, platform: WebSearchPlatform): WebLea
   // reads like a job title; a bio sentence or a list of "similar profiles" is
   // not a headline.
   if (!title) title = headlineFromSnippet(snippet);
-  const lead: WebLead = { name, title, company, url: hit.url, snippet: snippet.slice(0, 300) };
-  if (location) lead.location = location.slice(0, 120);
+  const lead: WebLead = { name: clip(name, 160), title: clip(title, 200), company: clip(company, 160), url: hit.url, snippet: clip(snippet, 300) };
+  if (location) lead.location = clip(location, 120);
   const jobSeeking = detectJobSeeking(`${hit.title.replace(TITLE_SUFFIX_PATTERNS[platform], "")} · ${snippet}`);
   if (jobSeeking) lead.jobSeeking = jobSeeking;
   if (hit.countryHint) lead.countryHint = hit.countryHint;
@@ -175,7 +176,7 @@ export function extractLead(hit: SearchHit, platform: WebSearchPlatform): WebLea
 /** Search-result text without markdown headings, bullets, emoji and the
  *  "Other similar profiles" block LinkedIn appends to a public page. */
 export function cleanSnippet(text: string): string {
-  return text
+  return wellFormed(text)
     .split(/#{1,6}\s*(?:other similar profiles|people also viewed|explore more posts)/i)[0]!
     .replace(/^\s*#{1,6}\s*/gm, "")
     .replace(/^\s*[-*•]\s+/gm, "")
