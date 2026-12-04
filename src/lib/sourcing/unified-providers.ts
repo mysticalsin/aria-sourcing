@@ -3,6 +3,8 @@ import type { SourcingWorkspace, UnifiedProviders } from "./unified-run";
 import { searchGithubUsers } from "./github";
 import { searchLinkedInWithClaude, webSearchAnthropicConfig } from "./claude-web-search";
 import { validateSourcingQuery } from "./query-policy";
+import { linkedInSearchPlan, placePhrases, searcherLocation } from "./linkedin-search-plan";
+import { webSearchBudget } from "./unified-contract";
 import { aiBudgetStatus, recordAiUsage } from "@/lib/ai/usage";
 
 /**
@@ -17,14 +19,17 @@ export function unifiedProviders(
 ): UnifiedProviders {
   return {
     github: (clearance, query, count, signal) => searchGithubUsers(clearance, query, count, process.env.GITHUB_TOKEN ?? "", signal),
-    webSearch: async (clearance, query, count, campaign, signal) => {
+    webSearch: async (clearance, query, count, campaign, signal, offset = 0) => {
       const config = webSearchAnthropicConfig((await readWorkspace()).state.settings);
       const key = config ? await resolveAnthropicKey(config.apiKeyId) : "";
       if (!config || !key) return { ok: false, error: "Add an Anthropic key in Settings → AI & Models before searching the web." };
       const budget = aiBudgetStatus();
       if (!budget.ok) return { ok: false, error: `${budget.reason} No search was made.` };
+      const jd = campaign.jobAnalysis;
+      const plan = linkedInSearchPlan({ reviewedQuery: query, jd, budget: webSearchBudget(count) + 3, offset });
       const outcome = await searchLinkedInWithClaude(clearance, key, { query, limit: count, model: config.model, signal,
-        role: campaign.jobAnalysis.title, location: campaign.jobAnalysis.location ?? "",
+        role: jd.title, location: placePhrases(jd)[0] ?? jd.location ?? "",
+        searches: plan.searches, jobSeekerSearches: plan.jobSeekerSearches, userLocation: searcherLocation(jd),
         queryAllowed: (q) => validateSourcingQuery("LinkedIn", q, campaign).ok });
       recordAiUsage({ task: "sourcing", activity: "web-sourcing", model: config.model, usage: outcome.usage });
       if (outcome.ok) return { ok: true, hits: outcome.hits };

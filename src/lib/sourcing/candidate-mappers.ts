@@ -4,6 +4,7 @@ import type { GithubUser } from "@/lib/sourcing/github-identity";
 import { skillsObservedIn } from "@/lib/sourcing/skill-evidence";
 import { jobSeekingField } from "@/lib/sourcing/job-seeking";
 import { linkedInLeadRelevance } from "@/lib/sourcing/lead-relevance";
+import { geoTargetForJob, locationVerdict } from "@/lib/geo/target";
 import type { WebLead, WebSearchPlatform } from "@/lib/sourcing/web-leads";
 import type { Campaign, Candidate, ScoringWeights } from "@/lib/types";
 import type { CandidateDedupeIdentity } from "@/lib/rules";
@@ -21,16 +22,45 @@ export type CandidateMappingCampaign = Pick<
   sourcingStrategy: Pick<Campaign["sourcingStrategy"], "excludedCompanies">;
 };
 
+/**
+ * Profiles whose stated location (or LinkedIn country page) is outside the
+ * campaign's search area are skipped with the reason; profiles that show no
+ * location are kept (their location score stays neutral).
+ */
+export function keepInSearchArea<T>(
+  items: T[],
+  campaign: CandidateMappingCampaign,
+  profile: (item: T) => { name: string; location?: string; countryHint?: string | null },
+): { kept: T[]; skipped: SourceResult["skipped"] } {
+  const target = geoTargetForJob(campaign.jobAnalysis);
+  if (!target) return { kept: items, skipped: [] };
+  const kept: T[] = [];
+  const skipped: SourceResult["skipped"] = [];
+  for (const item of items) {
+    const p = profile(item);
+    const verdict = locationVerdict(p, target);
+    if (verdict.status === "mismatch") skipped.push({ name: p.name, reason: verdict.reason });
+    else kept.push(item);
+  }
+  return { kept, skipped };
+}
+
 export function mapGithubCandidates(
   users: GithubUser[],
   campaign: CandidateMappingCampaign,
   query: string,
   existing: CandidateDedupeIdentity[],
   weights: ScoringWeights = campaign.scoringWeights,
+  /** False for a person the operator named (a specific profile added by hand):
+   *  their location is scored, never a reason to refuse them. */
+  options: { checkArea?: boolean } = {},
 ): SourceResult {
   const jd = campaign.jobAnalysis;
   const allSkills = [...jd.requiredSkills, ...jd.niceToHaveSkills];
-  const raw: Candidate[] = users.map((user) => {
+  const area = options.checkArea === false
+    ? { kept: users, skipped: [] }
+    : keepInSearchArea(users, campaign, (u) => ({ name: (u.name && u.name.trim()) || u.login, location: u.location ?? "" }));
+  const raw: Candidate[] = area.kept.map((user) => {
     const name = (user.name && user.name.trim()) || user.login;
     const bio = (user.bio ?? "").trim();
     const bioLower = bio.toLowerCase();
@@ -76,7 +106,8 @@ export function mapGithubCandidates(
     };
   });
 
-  return scoreAndDedupe(raw, campaign, existing, weights);
+  const result = scoreAndDedupe(raw, campaign, existing, weights);
+  return { accepted: result.accepted, skipped: [...area.skipped, ...result.skipped] };
 }
 
 export function mapWebSearchCandidates(
@@ -97,7 +128,10 @@ export function mapWebSearchCandidates(
     if (!verdict.ok) irrelevant.push({ name: lead.name, reason: verdict.reason });
     return verdict.ok;
   });
-  const raw: Candidate[] = relevant.map((lead) => {
+  // Outside the search area (stated place or LinkedIn country page).
+  const area = keepInSearchArea(relevant, campaign, (lead) => lead);
+  irrelevant.push(...area.skipped);
+  const raw: Candidate[] = area.kept.map((lead) => {
     // Only the brief's skills the public result text names (whole words).
     const techStack = skillsObservedIn(`${lead.title} ${lead.company} ${lead.snippet}`, allSkills);
     return {

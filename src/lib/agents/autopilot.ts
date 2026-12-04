@@ -18,6 +18,7 @@ import { isCandidateErasureTombstone } from "@/lib/candidate-privacy";
 import { publicIdFromProfileUrl } from "@/lib/linkedin-profile-url";
 import type { SourceChoice } from "@/lib/sourcing/unified-contract";
 import { compareForOutreach } from "@/lib/sourcing/job-seeking";
+import { defaultWebSearchQuery } from "@/lib/sourcing/linkedin-search-plan";
 
 /** LinkedIn's limit for a connection-invitation note. */
 export const INVITATION_NOTE_MAX = 300;
@@ -94,8 +95,9 @@ export function pickTopCandidates(
 export function autopilotSourcePlan(campaign: Campaign, options: { webSearch: boolean; limit: number }): SourceChoice[] {
   const plan: SourceChoice[] = [];
   const limit = Math.min(20, Math.max(1, Math.round(options.limit)));
-  const linkedin = (campaign.sourcingStrategy.linkedinBoolean ?? "").trim();
-  const web = linkedin && linkedin.length <= 256 ? linkedin : campaign.jobAnalysis.title.trim().slice(0, 256);
+  // The same first search the campaign page proposes (title, skill, place),
+  // rebuilt from the current brief.
+  const web = defaultWebSearchQuery(campaign.jobAnalysis) || campaign.jobAnalysis.title.trim().slice(0, 256);
   if (options.webSearch && web) plan.push({ source: "WebSearch", query: web, limit });
   const github = (campaign.sourcingStrategy.githubQueries[0]?.query ?? "").trim().slice(0, 256);
   if (github) plan.push({ source: "GitHub", query: github, limit });

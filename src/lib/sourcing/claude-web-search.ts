@@ -5,6 +5,10 @@ import { SOURCING_PROVIDER_HOSTS, sourcingFetch, type ProviderClearance } from "
 import { webSearchBudget } from "./unified-contract";
 import type { SearchHit } from "./web-leads";
 import { detectJobSeeking } from "./job-seeking";
+import { countryFromLinkedInUrl } from "@/lib/geo/places";
+import { jobSeekerQueries } from "./linkedin-search-plan";
+
+export { jobSeekerQueries };
 
 /* LinkedIn discovery through Claude's server-side web search.
 
@@ -47,6 +51,12 @@ export interface WebSearchRequest {
   role: string;
   location: string;
   model: string;
+  /** The searches to make, in order (linkedin-search-plan.ts). Without a
+   *  plan, the reviewed query and the job-seeker searches. */
+  searches?: string[];
+  jobSeekerSearches?: string[];
+  /** Approximate searcher location, so local results rank first. */
+  userLocation?: { city?: string; country: string } | null;
   /** The sourcing policy, applied to every query Claude actually ran. */
   queryAllowed: (query: string) => boolean;
   signal?: AbortSignal;
@@ -59,33 +69,15 @@ export type WebSearchOutcome =
 const SYSTEM = `You find candidates for a recruiter by searching public LinkedIn profile pages with the web_search tool.
 
 Rules:
-- Search only for the role in the request. Run the reviewed query first, exactly as given, then the job-seeker searches listed in the request, exactly as given, then at most a few close variants: a synonym of the job title, one or two of the required skills, the location.
+- Search only for the role in the request. Make every search listed in the request, exactly as written and in that order, then the job-seeker searches, exactly as written. If searches remain, at most two close variants: a synonym of the job title or a required skill, always with the location.
 - Never search on age, gender, ethnicity, religion, nationality, disability, family status, schools or universities.
-- When you are done, list the people whose result shows they do this job (their headline names the role or its core skills), one per line, with one short factual sentence quoting their headline from the search result. Put first the people whose result says they are looking for a job, open to work or available ("Open to work", "En recherche", "Disponible"), and quote those words.
-- Leave out recruiters, students and interns (unless the role asks for them), and people whose headline is a different job. Never invent a person, a title or a detail.`;
+- When you are done, list the people whose result shows they do this job (their headline names the role or its core skills), one per line, with one short factual sentence quoting their headline and, when the result shows it, their location, both copied from the search result. Put first the people whose result says they are looking for a job, open to work or available ("Open to work", "En recherche", "Disponible"), and quote those words.
+- Leave out recruiters, students and interns (unless the role asks for them), people whose headline is a different job, and people whose result shows they live far from the requested location. Never invent a person, a title, a place or a detail.`;
 
-/** The role title without "(H/F)" asides or quotes, for a search phrase. */
-function searchableRole(role: string): string {
-  return role.replace(/\([^)]*\)/g, " ").replace(/["“”]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
-}
-
-/** Two searches aimed at people who say they are looking for a job: the
- *  English LinkedIn badge text and the French phrasing. */
-export function jobSeekerQueries(role: string, location: string): string[] {
-  const title = searchableRole(role);
-  if (!title) return [];
-  const place = location.replace(/["“”]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
-  const where = place ? ` ${place}` : "";
-  return [
-    `"${title}" ("open to work" OR "opentowork" OR "looking for new opportunities")${where}`,
-    `"${title}" ("en recherche" OR "disponible immédiatement" OR "à l'écoute")${where}`,
-  ];
-}
-
-/** More results than asked for come back, since the role check that follows
- *  (lead-relevance.ts) leaves some out. */
+/** More results than asked for come back, since the role and location checks
+ *  that follow (lead-relevance.ts, geo/target.ts) leave some out. */
 export function webSearchHitCap(limit: number): number {
-  return Math.min(40, Math.max(limit, limit * 2));
+  return Math.min(100, Math.max(limit, Math.ceil(limit * 2.5)));
 }
 
 type Block = Record<string, unknown>;
@@ -106,15 +98,18 @@ function addUsage(total: AnthropicUsage, raw: unknown): void {
 const normalizeTitle = (title: string) => title.replace(/\s+[–—]\s+/g, " - ").trim();
 
 export async function searchLinkedInWithClaude(clearance: ProviderClearance, key: string, request: WebSearchRequest): Promise<WebSearchOutcome> {
-  const maxUses = webSearchBudget(request.limit);
   const usage: AnthropicUsage = {};
-  const seekerSearches = jobSeekerQueries(request.role, request.location).filter((q) => request.queryAllowed(q));
+  const searches = (request.searches?.length ? request.searches : [request.query]).filter((q) => request.queryAllowed(q));
+  const seekerSearches = (request.jobSeekerSearches ?? jobSeekerQueries(request.role, request.location)).filter((q) => request.queryAllowed(q));
+  // Every planned search plus two variants, never fewer than the old budget.
+  const maxUses = Math.min(16, Math.max(webSearchBudget(request.limit), searches.length + seekerSearches.length + 2));
   const messages: { role: "user" | "assistant"; content: unknown }[] = [{ role: "user", content:
-    `Reviewed query: ${request.query}\n` +
+    `Searches, in order:\n${searches.map((q) => `- ${q}`).join("\n")}\n` +
     (seekerSearches.length ? `Job-seeker searches:\n${seekerSearches.map((q) => `- ${q}`).join("\n")}\n` : "") +
-    `Role: ${request.role}\nLocation: ${request.location || "not specified"}\nFind up to ${request.limit} matching profiles, people looking for a job first.` }];
+    `Role: ${request.role}\nLocation: ${request.location || "not specified"}\nFind up to ${webSearchHitCap(request.limit)} matching profiles, people looking for a job first.` }];
+  let userLocation = request.userLocation ?? null;
   const queries = new Map<string, string>();
-  const found = new Map<string, { title: string; order: number }>();
+  const found = new Map<string, { title: string; order: number; countryHint?: string }>();
   const cited = new Map<string, string>();
   let rejectedSearches = 0, searchErrors = 0, okSearches = 0;
 
@@ -123,14 +118,22 @@ export async function searchLinkedInWithClaude(clearance: ProviderClearance, key
     try {
       response = await sourcingFetch(clearance, ENDPOINT, { method: "POST", headers: anthropicHeaders(key), signal: request.signal,
         body: JSON.stringify({
-          model: request.model, max_tokens: 4096, system: SYSTEM, messages,
-          tools: [{ type: "web_search_20250305", name: "web_search", max_uses: maxUses, allowed_domains: ["linkedin.com/in"] }],
+          model: request.model, max_tokens: 8192, system: SYSTEM, messages,
+          tools: [{ type: "web_search_20250305", name: "web_search", max_uses: maxUses, allowed_domains: ["linkedin.com/in"],
+            ...(userLocation ? { user_location: { type: "approximate", ...userLocation } } : {}) }],
           ...(anthropicSupportsEffort(request.model) ? { output_config: { effort: "low" } } : {}),
         }) });
     } catch {
       return { ok: false, reason: "unavailable", status: 0, usage };
     }
     const json: unknown = await response.json().catch(() => null);
+    // A searcher location the search provider does not support is refused
+    // before any search runs: ask again without it, once.
+    if (response.status === 400 && userLocation && round === 0) {
+      userLocation = null;
+      round--;
+      continue;
+    }
     if (!response.ok || !isRecord(json)) {
       const refused = response.status >= 400 && response.status < 500 && response.status !== 429;
       return { ok: false, reason: refused ? "refused" : "unavailable", status: response.status, usage };
@@ -146,7 +149,10 @@ export async function searchLinkedInWithClaude(clearance: ProviderClearance, key
         okSearches++;
         for (const result of block.content.filter(isRecord)) {
           const url = typeof result.url === "string" ? canonicalLinkedInProfileUrl(result.url) : null;
-          if (url && !found.has(url)) found.set(url, { title: typeof result.title === "string" ? normalizeTitle(result.title) : "", order: found.size });
+          if (url && !found.has(url)) {
+            found.set(url, { title: typeof result.title === "string" ? normalizeTitle(result.title) : "", order: found.size,
+              countryHint: countryFromLinkedInUrl(String(result.url)) ?? undefined });
+          }
         }
       } else if (block.type === "text" && Array.isArray(block.citations)) {
         for (const citation of block.citations.filter(isRecord)) {
@@ -171,6 +177,6 @@ export async function searchLinkedInWithClaude(clearance: ProviderClearance, key
     .map(([url, value]) => ({ url, ...value, rank: seeking(url, value.title) }))
     .sort((x, y) => y.rank - x.rank || Number(cited.has(y.url)) - Number(cited.has(x.url)) || x.order - y.order)
     .slice(0, webSearchHitCap(request.limit))
-    .map(({ url, title }) => ({ url, title, snippet: (cited.get(url) ?? "").slice(0, 300) }));
+    .map(({ url, title, countryHint }) => ({ url, title, snippet: (cited.get(url) ?? "").slice(0, 400), ...(countryHint ? { countryHint } : {}) }));
   return { ok: true, hits, searches: count(usage.server_tool_use?.web_search_requests) || queries.size, rejectedSearches, usage };
 }

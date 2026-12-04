@@ -38,6 +38,8 @@ import { compareForOutreach } from "@/lib/sourcing/job-seeking";
 import { CandidateDrawer } from "@/components/candidates/candidate-drawer";
 import { AddCandidateButton } from "@/components/candidates/add-candidate-dialog";
 import { CampaignSourcingPanel } from "@/components/run/campaign-sourcing-panel";
+import { SearchAreaFields } from "@/components/campaigns/search-area-fields";
+import { geoTargetForJob } from "@/lib/geo/target";
 import { CampaignAutopilotCard } from "@/components/agents/campaign-autopilot-card";
 import { CampaignOdooBar } from "@/components/odoo/campaign-odoo";
 import { applyConfidentiality, hasOutreachPurpose } from "@/lib/confidential";
@@ -86,6 +88,7 @@ import {
 } from "@/lib/utils";
 import {
   CANDIDATE_STAGES,
+  LOCATION_TYPES,
   SENIORITY_LEVELS,
   URGENCY_LEVELS,
   type Campaign,
@@ -241,6 +244,13 @@ function JdEditForm({
   const [minYears, setMinYears] = React.useState(jd.minYearsExperience?.toString() ?? "");
   const [required, setRequired] = React.useState(jd.requiredSkills.join(", "));
   const [niceToHave, setNiceToHave] = React.useState(jd.niceToHaveSkills.join(", "));
+  const [area, setArea] = React.useState({
+    locationType: jd.locationType,
+    location: jd.location ?? "",
+    regions: jd.regions,
+    searchRadiusKm: jd.searchRadiusKm ?? null,
+  });
+  const [variants, setVariants] = React.useState((jd.titleVariants ?? []).join(", "));
 
   const save = () => {
     onSave({
@@ -249,11 +259,33 @@ function JdEditForm({
       minYearsExperience: minYears.trim() ? Number(minYears) : null,
       requiredSkills: parseSkillList(required),
       niceToHaveSkills: parseSkillList(niceToHave),
+      locationType: area.locationType,
+      location: area.location.trim(),
+      searchRadiusKm: area.searchRadiusKm,
+      titleVariants: parseSkillList(variants).slice(0, 6),
     });
   };
 
   return (
     <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Field label="Work mode" htmlFor="jd-location-type">
+          <Select
+            id="jd-location-type"
+            value={area.locationType}
+            onChange={(e) => setArea((a) => ({ ...a, locationType: e.target.value as JobAnalysis["locationType"] }))}
+            options={LOCATION_TYPES.map((l) => ({ value: l, label: l }))}
+          />
+        </Field>
+        <Field label="Same role, other titles (comma-separated)" htmlFor="jd-title-variants" hint="Searched too, e.g. Ingénieur Data">
+          <Input id="jd-title-variants" value={variants} onChange={(e) => setVariants(e.target.value)} placeholder="None" />
+        </Field>
+      </div>
+      <SearchAreaFields
+        job={area}
+        idPrefix="jd-area"
+        onChange={(patch) => setArea((a) => ({ ...a, ...(patch.location !== undefined ? { location: patch.location } : {}), ...("searchRadiusKm" in patch ? { searchRadiusKm: patch.searchRadiusKm ?? null } : {}) }))}
+      />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field label="Seniority" htmlFor="jd-seniority">
           <Select
@@ -843,6 +875,9 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
     { label: "Seniority", value: jd.seniority },
     { label: "Employment", value: jd.employmentType },
     { label: "Location type", value: jd.locationType },
+    { label: "Workplace", value: jd.location?.trim() || "—" },
+    { label: "Search area", value: geoTargetForJob(jd)?.label ?? "Anywhere (no place recognised)" },
+    { label: "Other titles", value: jd.titleVariants?.join(", ") || "—" },
     { label: "Regions", value: jd.regions.join(", ") || "—" },
     { label: "Timezone", value: jd.timezone },
     { label: "Salary", value: formatSalaryRange(jd.salaryMin, jd.salaryMax, jd.currency) },
@@ -1050,7 +1085,8 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
 
       {supabaseEnabled && <CampaignOdooBar key={`odoo-${c.id}`} campaignId={c.id} />}
 
-      {supabaseEnabled && <CampaignSourcingPanel key={c.id} campaignId={c.id} open={runOpen} onClose={() => setRunOpen(false)} onCandidate={openCandidate} onCandidates={() => {
+      {supabaseEnabled && <CampaignSourcingPanel key={c.id} campaignId={c.id} open={runOpen} onClose={() => setRunOpen(false)} onCandidate={openCandidate}
+        onEditBrief={() => { setTab("jd"); setEditingJd(true); }} onCandidates={() => {
         setTab("candidates");
         requestAnimationFrame(() => document.getElementById(`${idBase}-candidates`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
       }} />}

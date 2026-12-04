@@ -8,7 +8,9 @@ import { can } from "@/lib/rbac";
 import { evaluateNeedReadiness } from "@/lib/needs/readiness";
 import { campaignAllowsLiveSourcing } from "@/lib/sourcing/campaign-lifecycle";
 import { shortlistIdentity } from "@/lib/sourcing/shortlist-preview";
-import { SOURCE_LABELS, webSearchBudget, type PublicSourcingJob, type SourceChoice } from "@/lib/sourcing/unified-contract";
+import { GITHUB_MAX_LIMIT, SOURCE_LABELS, webSearchBudget, type PublicSourcingJob, type SourceChoice } from "@/lib/sourcing/unified-contract";
+import { defaultWebSearchQuery, linkedInSearchPlan, previousWebSearchRuns } from "@/lib/sourcing/linkedin-search-plan";
+import { geoTargetForJob } from "@/lib/geo/target";
 import type { Candidate } from "@/lib/types";
 import { Linkedin } from "lucide-react";
 import { CandidateAvatar } from "@/components/candidates/candidate-avatar";
@@ -17,8 +19,10 @@ import { SourcingScan } from "@/components/run/sourcing-scan";
 const activeStep = (job: PublicSourcingJob) => job.steps.find((s) => ["queued", "starting", "running"].includes(s.status));
 const labels = { queued: "Waiting", starting: "Searching", running: "Searching", completed: "Complete", failed: "Failed", uncertain: "Needs review" };
 
-export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates, onCandidate }: {
+export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates, onCandidate, onEditBrief }: {
   campaignId: string; open: boolean; onClose: () => void; onCandidates: () => void; onCandidate: (candidate: Candidate) => void;
+  /** Opens the brief editor (work place, search radius, title variants). */
+  onEditBrief?: () => void;
 }) {
   const campaign = useCampaign(campaignId);
   const candidates = useCampaignCandidates(campaignId);
@@ -38,10 +42,11 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
   const hasAnthropic = settings.llmProviders.some((p) => p.enabled && p.kind === "Anthropic" && Boolean(p.apiKeyId));
   const [web, setWeb] = React.useState(hasAnthropic);
   const [github, setGithub] = React.useState(false);
-  const defaultLinkedinQuery = () => {
-    const query = campaign?.sourcingStrategy.linkedinBoolean ?? "";
-    return query.length <= 256 ? query : (campaign?.jobAnalysis.title ?? "");
-  };
+  // A plain search phrase from the current brief (title, skill, place); the
+  // LinkedIn Recruiter boolean stays on the campaign page to copy.
+  const defaultLinkedinQuery = () => (campaign ? defaultWebSearchQuery(campaign.jobAnalysis) || campaign.jobAnalysis.title : "");
+  const oldBoolean = React.useRef(campaign?.sourcingStrategy.linkedinBoolean);
+  oldBoolean.current = campaign?.sourcingStrategy.linkedinBoolean;
   const [webQuery, setWebQuery] = React.useState(defaultLinkedinQuery);
   const [githubQuery, setGithubQuery] = React.useState(campaign?.sourcingStrategy.githubQueries[0]?.query ?? "");
   const [limit, setLimit] = React.useState(6);
@@ -62,7 +67,8 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
           const ws = previous.steps.find((s) => s.source === "WebSearch");
           const gh = previous.steps.find((s) => s.source === "GitHub");
           setWeb(Boolean(ws)); setGithub(Boolean(gh));
-          if (ws) setWebQuery(ws.query);
+          // An earlier run's own query is kept, unless it was the old boolean default.
+          if (ws && ws.query !== oldBoolean.current) setWebQuery(ws.query);
           if (gh) setGithubQuery(gh.query);
           setLimit(previous.steps[0].limit);
         }
@@ -123,6 +129,10 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
     finally { inFlight.current = false; if (liveRef.current) setBusy(false); }
   }
   if (!enabled || !campaign) return null;
+  const area = geoTargetForJob(campaign.jobAnalysis);
+  const plan = webQuery.trim()
+    ? linkedInSearchPlan({ reviewedQuery: webQuery, jd: campaign.jobAnalysis, budget: webSearchBudget(limit) + 3, offset: previousWebSearchRuns(candidates, campaignId) })
+    : null;
   const showForm = open || (loaded && !current);
   const campaignReady = campaignAllowsLiveSourcing(campaign.status) && evaluateNeedReadiness(campaign.jobAnalysis).ready;
   const active = current?.status === "active";
@@ -139,14 +149,26 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
       {showForm && !active && <div className="space-y-4">
         {!campaignReady && <p className="text-sm text-muted">Review the campaign brief and move it to Sourcing or Outreach before launching.</p>}
         <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={web} onChange={(e) => setWeb(e.target.checked)} />LinkedIn via web search (Claude)</label>
-        {web && <><Field label="Web search" htmlFor={`${idBase}-web`}><Input id={`${idBase}-web`} value={webQuery} maxLength={256} onChange={(e) => setWebQuery(e.target.value)} /></Field>
+        <div className={`rounded-xl border px-3 py-2 text-sm ${area ? "border-ink/10" : "border-warning/40 bg-warning/5"}`}>
+          <span className="font-semibold">Search area: </span>
+          {area ? area.label : "none. The brief names no place ARIA recognises, so profiles from any country can come back."}
+          {onEditBrief && <>{" "}<button type="button" className="font-semibold text-electric underline" onClick={onEditBrief}>Change in the brief</button></>}
+        </div>
+        <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={web} onChange={(e) => setWeb(e.target.checked)} />LinkedIn via web search (Claude)</label>
+        {web && <><Field label="Reviewed search (made first)" htmlFor={`${idBase}-web`}><Input id={`${idBase}-web`} value={webQuery} maxLength={256} onChange={(e) => setWebQuery(e.target.value)} /></Field>
           {!hasAnthropic && <p className="text-sm text-muted">Add an Anthropic key in <Link className="underline" href="/settings">Settings → AI &amp; Models</Link>, or deselect web search.</p>}
-          <p className="text-xs text-muted">Claude searches public LinkedIn profiles indexed by a search engine, with this query, two searches for people open to work and a few close variants. Profiles whose headline does not show the role (recruiters, students, other jobs) are left out; people looking for a job come first. No LinkedIn login. You get name, headline and profile link; contact details and experience stay to verify. Uses your Anthropic key: up to {webSearchBudget(limit)} searches at $0.01 each, plus the tokens to read them.</p></>}
+          {plan && <details className="text-sm"><summary className="cursor-pointer font-semibold">Planned searches ({plan.searches.length + plan.jobSeekerSearches.length})</summary>
+            <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-xs text-muted">
+              {[...plan.searches, ...plan.jobSeekerSearches].map((q) => <li key={q} className="break-words">{q}</li>)}
+            </ol>
+            <p className="mt-1 text-xs text-muted">The title, the title variants approved on the brief and the key skills, with the place written as LinkedIn members write it. A new run starts on other variants to meet new people.</p>
+          </details>}
+          <p className="text-xs text-muted">Claude searches public LinkedIn profiles indexed by a search engine, local results first. Profiles whose headline does not show the role (recruiters, students, other jobs) and profiles located outside the search area are left out, with the reason below; people looking for a job come first. No LinkedIn login. You get name, headline and profile link; contact details and experience stay to verify. Uses your Anthropic key: up to {Math.min(16, webSearchBudget(limit) + 5)} searches at $0.01 each, plus the tokens to read them.</p></>}
         <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={github} onChange={(e) => setGithub(e.target.checked)} />GitHub public profiles</label>
         {github && <Field label="GitHub search" htmlFor={`${idBase}-github`}><Input id={`${idBase}-github`} value={githubQuery} maxLength={256} onChange={(e) => setGithubQuery(e.target.value)} /></Field>}
-        <Field label="Maximum profiles per selected source (1–20)" htmlFor={`${idBase}-limit`}><Input id={`${idBase}-limit`} type="number" min={1} max={20} value={limit} onChange={(e) => setLimit(Number(e.target.value))} /></Field>
-        <p className="text-sm text-muted">Up to {limit * (Number(web) + Number(github)) || 0} profiles. Duplicates and exclusions can reduce your shortlist.{web ? "" : " No model is required."}</p>
-        <Button onClick={() => void start()} loading={busy} disabled={busy || !campaignReady || !loaded || (!web && !github) || (web && (!hasAnthropic || !webQuery.trim())) || (github && !githubQuery.trim()) || !Number.isInteger(limit) || limit < 1 || limit > 20}>Start reviewed search</Button>
+        <Field label={`Maximum profiles per source (LinkedIn up to 50, GitHub up to ${GITHUB_MAX_LIMIT})`} htmlFor={`${idBase}-limit`}><Input id={`${idBase}-limit`} type="number" min={1} max={50} value={limit} onChange={(e) => setLimit(Number(e.target.value))} /></Field>
+        <p className="text-sm text-muted">Up to {(web ? limit : 0) + (github ? Math.min(limit, GITHUB_MAX_LIMIT) : 0)} profiles. Duplicates and exclusions can reduce your shortlist.{web ? "" : " No model is required."}</p>
+        <Button onClick={() => void start()} loading={busy} disabled={busy || !campaignReady || !loaded || (!web && !github) || (web && (!hasAnthropic || !webQuery.trim())) || (github && !githubQuery.trim()) || !Number.isInteger(limit) || limit < 1 || limit > 50}>Start reviewed search</Button>
       </div>}
       {current && <div aria-live="polite" className="space-y-3">
         {active && <SourcingScan job={current} />}
@@ -154,6 +176,9 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
           <p className="font-semibold">{SOURCE_LABELS[step.source]} · {labels[step.status]} · limit {step.limit}</p>
           <p className="break-words text-xs text-muted">{step.query}</p>
           <p className="mt-1 text-sm">{step.found} found · {step.added} added · {step.duplicates} duplicates · {step.excluded} excluded</p>
+          {step.exclusions.length > 0 && <details className="mt-1 text-xs text-muted"><summary className="cursor-pointer">Why {step.excluded} {step.excluded === 1 ? "profile was" : "profiles were"} left out</summary>
+            <ul className="mt-1 space-y-0.5">{step.exclusions.map((x) => <li key={x.reason}>{x.count} × {x.reason}</li>)}</ul>
+          </details>}
           {step.error && <p className="mt-1 text-sm text-danger">{step.error}</p>}
         </div>)}
         {active && <p className="text-xs text-muted">Progress is saved. Returning to this campaign resumes the same run; the next steps wait for your return.</p>}

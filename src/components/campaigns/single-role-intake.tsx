@@ -30,6 +30,7 @@ import { parseIntakeLive, deriveValidationWarnings } from "@/lib/ai/intake";
 import { useActions, useCampaigns, useHydrated, useSettings } from "@/lib/store";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { OdooImportButton, linkCampaignToOdooJob, type ImportedOdooJob } from "@/components/odoo/odoo-import-button";
+import { SearchAreaFields } from "@/components/campaigns/search-area-fields";
 import {
   copyToClipboard,
   formatPercent,
@@ -588,6 +589,7 @@ export function SingleRoleIntake() {
                       />
                     </Field>
                   </div>
+                  <SearchAreaFields job={job} onChange={patchJob} idPrefix="intake-area" />
 
                   {/* Years */}
                   <div className="grid grid-cols-2 gap-4">

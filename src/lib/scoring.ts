@@ -6,6 +6,7 @@ import type {
 } from "./types";
 import { clamp, round } from "./utils";
 import { skillsObservedIn } from "./sourcing/skill-evidence";
+import { geoTargetForJob, locationVerdict } from "./geo/target";
 import {
   candidateIsFarFromEurope,
   candidateMatchesEurope,
@@ -253,6 +254,17 @@ function roleHasLocation(jd: JobAnalysis): boolean {
 function scoreLocation(c: Candidate, jd: JobAnalysis): { score: number; rationale: string } {
   if (!c.location.trim() && !c.timezone.trim()) {
     return { score: 50, rationale: "Location and timezone not provided." };
+  }
+  // A place the gazetteer knows, measured against the brief's search area
+  // ("Boulogne-Billancourt" is 8 km from Paris; "Lyon" is 390 km away).
+  const target = c.location.trim() ? geoTargetForJob(jd) : null;
+  if (target) {
+    const verdict = locationVerdict({ location: c.location }, target);
+    if (verdict.status === "match") {
+      return { score: 94, rationale: `Based in ${c.location}: ${verdict.detail.charAt(0).toLowerCase()}${verdict.detail.slice(1)}, search area ${target.label}.` };
+    }
+    if (verdict.status === "mismatch") return { score: verdict.sameCountry ? 40 : 15, rationale: `${verdict.reason}.` };
+    // Unknown (a country only, an unrecognised place): the text checks below decide.
   }
   const europeFocus = jobAnalysisIsEuropeFocused(jd);
   const europeHit = candidateMatchesEurope(c);

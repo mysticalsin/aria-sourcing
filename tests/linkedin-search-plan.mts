@@ -1,0 +1,88 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { linkedInSearchPlan, placePhrases, searcherLocation } from "../src/lib/sourcing/linkedin-search-plan";
+import { mapGithubCandidates, mapWebSearchCandidates, type CandidateMappingCampaign } from "../src/lib/sourcing/candidate-mappers";
+import { extractLead, looksLikeLocation } from "../src/lib/sourcing/web-leads";
+import { validateSourcingQuery } from "../src/lib/sourcing/query-policy";
+import { DEFAULT_SCORING_WEIGHTS } from "../src/lib/scoring";
+import type { JobAnalysis } from "../src/lib/types";
+
+const jd: JobAnalysis = {
+  title: "Data Engineer", department: "Data", seniority: "Senior", employmentType: "Full-time",
+  locationType: "Hybrid", location: "Paris", regions: [], timezone: "", salaryMin: null, salaryMax: null,
+  currency: "EUR", equity: false, requiredSkills: ["Spark", "Python", "Airflow"], niceToHaveSkills: [],
+  minYearsExperience: null, maxYearsExperience: null, education: "", industryExperience: [], companyStageTarget: [],
+  teamSize: "", reportingTo: "", urgency: "Standard", validationWarnings: [],
+  titleVariants: ["Ingénieur Data"],
+};
+const campaign: CandidateMappingCampaign = {
+  id: "camp-1", jobAnalysis: jd, scoringWeights: DEFAULT_SCORING_WEIGHTS, sourcingStrategy: { excludedCompanies: [] },
+};
+
+test("the plan searches the title, its approved variants and the place as LinkedIn writes it", () => {
+  const plan = linkedInSearchPlan({ reviewedQuery: '"Data Engineer" Spark', jd, budget: 10 });
+  assert.equal(plan.searches[0], '"Data Engineer" Spark');
+  assert.ok(plan.searches.includes('"Data Engineer" Paris'));
+  assert.ok(plan.searches.includes('"Ingénieur Data" Paris'));
+  assert.ok(plan.searches.some((q) => q.includes("Île-de-France")));
+  assert.ok(plan.searches.length <= 10 - plan.jobSeekerSearches.length);
+  assert.equal(plan.jobSeekerSearches.length, 2);
+  assert.match(plan.jobSeekerSearches[0]!, /Paris$/);
+  // Every planned search passes the role policy, variants included.
+  for (const q of [...plan.searches, ...plan.jobSeekerSearches]) {
+    assert.ok(validateSourcingQuery("LinkedIn", q, campaign).ok, q);
+  }
+});
+
+test("a later run starts on other variants", () => {
+  const a = linkedInSearchPlan({ reviewedQuery: "x Data", jd, budget: 5, offset: 0 });
+  const b = linkedInSearchPlan({ reviewedQuery: "x Data", jd, budget: 5, offset: 1 });
+  assert.notDeepEqual(a.searches.slice(1), b.searches.slice(1));
+});
+
+test("places and searcher location follow the brief", () => {
+  assert.deepEqual(placePhrases(jd).slice(0, 2), ["Paris", "Île-de-France"]);
+  assert.deepEqual(searcherLocation(jd), { city: "Paris", country: "FR" });
+  assert.deepEqual(searcherLocation({ ...jd, locationType: "Remote" }), { country: "FR" });
+  // Morocco is not localised by the search provider: no searcher location.
+  assert.equal(searcherLocation({ ...jd, location: "Casablanca" }), null);
+  assert.equal(searcherLocation({ ...jd, location: "" }), null);
+});
+
+test("an approved title variant counts as the role for the query policy", () => {
+  const without = { ...campaign, jobAnalysis: { ...jd, titleVariants: [] } };
+  assert.equal(validateSourcingQuery("LinkedIn", "Ingénieur Big Data", without).ok, true); // "data" is a title word
+  assert.equal(validateSourcingQuery("LinkedIn", '"Analyste BI" Paris', without).ok, false);
+  const withVariant = { ...campaign, jobAnalysis: { ...jd, titleVariants: ["Analyste BI"] } };
+  assert.equal(validateSourcingQuery("LinkedIn", '"Analyste BI" Paris', withVariant).ok, true);
+});
+
+test("LinkedIn results outside the search area are skipped with the reason", () => {
+  const leads = [
+    extractLead({ url: "https://www.linkedin.com/in/a-fixture", title: "Ana Fixture - Data Engineer - Acme | LinkedIn", snippet: "Data Engineer · Lyon et périphérie" }, "LinkedIn"),
+    extractLead({ url: "https://www.linkedin.com/in/b-fixture", title: "Ben Fixture - Data Engineer - Acme | LinkedIn", snippet: "Data Engineer · Boulogne-Billancourt, Île-de-France, France" }, "LinkedIn"),
+    extractLead({ url: "https://www.linkedin.com/in/c-fixture", title: "Cal Fixture - Data Engineer - Acme | LinkedIn", snippet: "Data Engineer at Acme", countryHint: "DE" }, "LinkedIn"),
+    extractLead({ url: "https://www.linkedin.com/in/d-fixture", title: "Dee Fixture - Data Engineer - Acme | LinkedIn", snippet: "Spark and Python" }, "LinkedIn"),
+  ];
+  assert.equal(leads[0]!.location, "Lyon et périphérie");
+  const result = mapWebSearchCandidates(leads, campaign, "q", "LinkedIn", []);
+  assert.deepEqual(result.accepted.map((c) => c.name).sort(), ["Ben Fixture", "Dee Fixture"]);
+  const reasons = Object.fromEntries(result.skipped.map((s) => [s.name, s.reason]));
+  assert.match(reasons["Ana Fixture"]!, /Lyon, 39\d km from Paris/);
+  assert.match(reasons["Cal Fixture"]!, /LinkedIn page for Germany/);
+});
+
+test("GitHub users outside the search area are skipped too", () => {
+  const user = (login: string, location: string | null) => ({ login, name: login, email: null, bio: "Spark", company: null, location,
+    blog: null, createdAt: null, htmlUrl: `https://github.com/${login}`, publicRepos: 3, followers: 1, topLanguage: "Python" });
+  const result = mapGithubCandidates([user("paris-dev", "Paris, France"), user("tokyo-dev", "Tokyo, Japan"), user("nowhere-dev", null)], campaign, "q", []);
+  assert.deepEqual(result.accepted.map((c) => c.name).sort(), ["nowhere-dev", "paris-dev"]);
+  assert.match(result.skipped[0]!.reason, /Tokyo/);
+});
+
+test("location segments are recognised by the gazetteer, company names are not", () => {
+  assert.equal(looksLikeLocation("Lyon et périphérie"), true);
+  assert.equal(looksLikeLocation("Bruxelles"), true);
+  assert.equal(looksLikeLocation("Air France"), false);
+  assert.equal(looksLikeLocation("Data Engineer Paris"), false);
+});

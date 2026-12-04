@@ -6,6 +6,7 @@ import { mapGithubCandidates, mapWebSearchCandidates, type SourceResult } from "
 import { extractLead, type SearchHit } from "./web-leads";
 import { canonicalLinkedInProfileUrl } from "./claude-web-search";
 import { compareForOutreach } from "./job-seeking";
+import { previousWebSearchRuns } from "./linkedin-search-plan";
 import { effectiveWeights } from "@/lib/skills";
 import { candidateProfileIdentity } from "@/lib/rules";
 import { campaignAllowsLiveSourcing } from "./campaign-lifecycle";
@@ -13,7 +14,7 @@ import { computeCampaignMetrics, firstInterviewElapsedHours, realFunnelFacts } f
 import { clearDiscoveryCriteria, clearWebSearchDiscovery } from "./provider-egress";
 import type { ProviderClearance } from "./provider-transport";
 import type { GithubUser } from "./github-identity";
-import { campaignSourcingBasis, jobStatus, type CampaignSourcingJob, type SourceChoice, type SourceStep } from "./unified-contract";
+import { campaignSourcingBasis, jobStatus, summarizeExclusions, type CampaignSourcingJob, type SourceChoice, type SourceStep } from "./unified-contract";
 
 export interface SourcingWorkspace { state: WorkspaceState; updatedAt: string }
 export interface UnifiedRunRepository {
@@ -27,7 +28,7 @@ export interface UnifiedRunRepository {
 export interface UnifiedProviders {
   github(clearance: ProviderClearance, query: string, count: number, signal: AbortSignal): Promise<GithubUser[]>;
   /** Claude web search over public LinkedIn profiles; resolves the key and records spend. */
-  webSearch(clearance: ProviderClearance, query: string, count: number, campaign: Campaign, signal: AbortSignal): Promise<{ ok: true; hits: SearchHit[] } | { ok: false; error: string }>;
+  webSearch(clearance: ProviderClearance, query: string, count: number, campaign: Campaign, signal: AbortSignal, offset?: number): Promise<{ ok: true; hits: SearchHit[] } | { ok: false; error: string }>;
 }
 export function reviewedCampaign(workspace: SourcingWorkspace, id: string): Campaign {
   const campaign = workspace.state.campaigns.find((c) => c.id === id);
@@ -81,6 +82,7 @@ export async function advanceUnifiedRun(job: CampaignSourcingJob, repo: UnifiedR
         step.added = mapped.accepted.length;
         step.duplicates = mapped.skipped.filter((s) => s.reason.startsWith("Duplicate")).length;
         step.excluded = mapped.skipped.length - step.duplicates;
+        step.exclusions = summarizeExclusions(mapped.skipped.filter((x) => !x.reason.startsWith("Duplicate")));
         next = addResults(ws.state, campaign, mapped);
       }
       const result = await repo.finish(job, token, steps, ws, next);
@@ -138,7 +140,9 @@ export async function advanceUnifiedRun(job: CampaignSourcingJob, repo: UnifiedR
     await repo.bind(job, token, steps);
     let outcome: Awaited<ReturnType<UnifiedProviders["webSearch"]>>;
     try {
-      outcome = await providers.webSearch(clearance.clearance, step.query, step.limit, currentCampaign(await repo.readWorkspace(), job), AbortSignal.timeout(120_000));
+      const latest = await repo.readWorkspace();
+      outcome = await providers.webSearch(clearance.clearance, step.query, step.limit, currentCampaign(latest, job), AbortSignal.timeout(180_000),
+        previousWebSearchRuns(latest.state.candidates, job.campaign_id));
     } catch {
       outcome = { ok: false, error: "Web search failed. Check the Anthropic key in Settings and start a new run." };
     }

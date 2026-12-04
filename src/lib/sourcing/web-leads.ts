@@ -9,12 +9,16 @@
 // blank; finding it is a separate enrichment step (same policy as GitHub sourcing).
 
 import type { JobSeekingSignal, SourcePlatform } from "@/lib/types";
+import { isPlaceOnly } from "@/lib/geo/places";
 import { detectJobSeeking } from "./job-seeking";
 
 export interface SearchHit {
   title: string;
   url: string;
   snippet: string;
+  /** Country of the LinkedIn address the result came from
+   *  (fr.linkedin.com -> "FR"), kept after the URL is made canonical. */
+  countryHint?: string;
 }
 
 export interface WebLead {
@@ -28,6 +32,8 @@ export interface WebLead {
   location?: string;
   /** The result text says the person is looking for a job or open to offers. */
   jobSeeking?: JobSeekingSignal;
+  /** See SearchHit.countryHint. */
+  countryHint?: string;
 }
 
 /** Platforms real-sourced via a site:-scoped web search rather than a dedicated API. */
@@ -157,6 +163,7 @@ export function extractLead(hit: SearchHit, platform: WebSearchPlatform): WebLea
   if (location) lead.location = location.slice(0, 120);
   const jobSeeking = detectJobSeeking(`${hit.title.replace(TITLE_SUFFIX_PATTERNS[platform], "")} · ${snippet}`);
   if (jobSeeking) lead.jobSeeking = jobSeeking;
+  if (hit.countryHint) lead.countryHint = hit.countryHint;
   return lead;
 }
 
@@ -188,7 +195,9 @@ export function looksLikeLocation(text: string): boolean {
   if (/\bgreater\s+\S.*\b(?:area|region)\b|\bmetropolitan\b|[îi]le-de-france|\br[ée]gion(?!\p{L})/iu.test(t)) return true;
   if (/^[\p{L} .'-]+\s+area$/iu.test(t)) return true;
   // "City, Region, Country" or "City, Country" ending with a known country.
-  return /^[\p{L} .'-]+(?:,\s*[\p{L} .'-]+){1,2}$/u.test(t) && COUNTRIES.test(t.split(",").pop()!);
+  if (/^[\p{L} .'-]+(?:,\s*[\p{L} .'-]+){1,2}$/u.test(t) && COUNTRIES.test(t.split(",").pop()!)) return true;
+  // Only place names: "Lyon et périphérie", "Bruxelles", "Boulogne-Billancourt".
+  return isPlaceOnly(t);
 }
 
 /** A place the result text states outright: "Location: Paris". */

@@ -88,6 +88,8 @@ export function validateSourcingCriteria(
 
   const roleTerms = [
     campaign.jobAnalysis.title,
+    // Title variants a person approved on the brief are the same role.
+    ...(campaign.jobAnalysis.titleVariants ?? []),
     ...campaign.jobAnalysis.requiredSkills,
     ...campaign.jobAnalysis.niceToHaveSkills,
   ]

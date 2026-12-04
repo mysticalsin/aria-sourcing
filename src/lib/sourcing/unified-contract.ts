@@ -5,7 +5,9 @@ export const SourceChoiceSchema = z.object({
   // WebSearch: public LinkedIn profiles found through Claude's web search.
   source: z.enum(["WebSearch", "GitHub"]),
   query: z.string().trim().min(1).max(256),
-  limit: z.number().int().min(1).max(20),
+  // LinkedIn via web search up to 50 profiles; GitHub is capped at 20
+  // (orderedSteps), each profile costs one call of its hourly quota.
+  limit: z.number().int().min(1).max(50),
 }).strict();
 export const SourcePlanSchema = z.array(SourceChoiceSchema).min(1).max(2)
   .refine((sources) => new Set(sources.map((s) => s.source)).size === sources.length);
@@ -18,6 +20,8 @@ export type SourceStep = Omit<SourceChoice, "source"> & {
   source: StoredSource;
   status: "queued" | "starting" | "running" | "completed" | "failed" | "uncertain";
   found: number; added: number; duplicates: number; excluded: number;
+  /** Why profiles were left out, grouped (no names: those people were not kept). */
+  exclusions?: { reason: string; count: number }[];
   error?: string;
   // Server-owned provider binding; never accepted in a browser request.
   providerRunId?: string; externalRunId?: string; datasetId?: string;
@@ -40,16 +44,30 @@ export const SOURCE_LABELS: Record<StoredSource, string> = {
   GitHub: "GitHub",
   LinkedIn: "LinkedIn via Apify (retired)",
 };
-/** Claude web searches allowed for one run: the reviewed query plus variants. */
-/** The reviewed query, two job-seeker searches (claude-web-search.ts) and a
- *  few variants. */
+/** Claude web searches for one run: the reviewed query, the planned
+ *  variants and two job-seeker searches (linkedin-search-plan.ts). Each search
+ *  returns about ten results, of which the role and location checks keep part. */
 export function webSearchBudget(limit: number): number {
-  return Math.min(7, Math.max(4, Math.ceil(limit / 5) + 3));
+  return Math.min(12, Math.max(6, Math.ceil(limit / 4) + 4));
 }
+export const GITHUB_MAX_LIMIT = 20;
 const SOURCE_ORDER: SourceChoice["source"][] = ["WebSearch", "GitHub"];
 export function orderedSteps(plan: SourceChoice[]): SourceStep[] {
   return [...plan].sort((a, b) => SOURCE_ORDER.indexOf(a.source) - SOURCE_ORDER.indexOf(b.source))
-    .map((s) => ({ ...s, status: "queued", found: 0, added: 0, duplicates: 0, excluded: 0 }));
+    .map((s) => ({ ...s, limit: s.source === "GitHub" ? Math.min(s.limit, GITHUB_MAX_LIMIT) : s.limit,
+      status: "queued", found: 0, added: 0, duplicates: 0, excluded: 0 }));
+}
+/** Exclusion reasons grouped for the run panel, most frequent first. A
+ *  distance in the reason ("Based in Lyon, 392 km from Paris ...") stays: it
+ *  tells the operator whether to widen the search area. */
+export function summarizeExclusions(skipped: { reason: string }[], max = 8): { reason: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const { reason } of skipped) {
+    const key = reason.trim().slice(0, 200) || "Excluded";
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return [...counts.entries()].map(([reason, count]) => ({ reason, count }))
+    .sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason)).slice(0, max);
 }
 export function jobStatus(steps: SourceStep[]): CampaignSourcingJob["status"] {
   if (steps.some((s) => ["queued", "starting", "running"].includes(s.status))) return "active";
@@ -59,7 +77,7 @@ export function jobStatus(steps: SourceStep[]): CampaignSourcingJob["status"] {
 export function publicSourcingJob(job: CampaignSourcingJob, actorId: string, administrator = false) {
   return { id: job.id, campaignId: job.campaign_id, status: job.status,
     createdAt: job.created_at, canAdvance: job.actor_id === actorId, canClose: administrator || job.actor_id === actorId,
-    steps: job.steps.map(({ source, query, limit, status, found, added, duplicates, excluded, error }) =>
-      ({ source, query, limit, status, found, added, duplicates, excluded, error })) };
+    steps: job.steps.map(({ source, query, limit, status, found, added, duplicates, excluded, exclusions, error }) =>
+      ({ source, query, limit, status, found, added, duplicates, excluded, exclusions: exclusions ?? [], error })) };
 }
 export type PublicSourcingJob = ReturnType<typeof publicSourcingJob>;

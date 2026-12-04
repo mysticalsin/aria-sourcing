@@ -76,7 +76,10 @@ test("profiles come from search results, policy-failing searches are dropped and
     assert.equal((calls[0].init.headers as Record<string, string>)["x-api-key"], "fixture-key");
     const body = JSON.parse(String(calls[0].init.body));
     assert.deepEqual(body.tools, [{ type: "web_search_20250305", name: "web_search", max_uses: webSearchBudget(6), allowed_domains: ["linkedin.com/in"] }]);
-    assert.match(body.messages[0].content, new RegExp(`Reviewed query: ${skill}`));
+    assert.match(body.messages[0].content, new RegExp(`Searches, in order:\\n- ${skill}`));
+    // The country of the LinkedIn address is kept after the URL is made canonical.
+    assert.equal(outcome.hits[1].countryHint, "FR");
+    assert.equal(outcome.hits[0].countryHint, undefined);
     // A paused turn is resumed by sending it back, with no extra user message.
     const resumed = JSON.parse(String(calls[1].init.body));
     assert.equal(resumed.messages.length, 2);
@@ -97,11 +100,30 @@ test("job-seeker searches are requested and people looking for a job rank first"
   await withFetch([done], async (calls) => {
     const outcome = await searchLinkedInWithClaude(clearance(), "key", { query: skill, limit: 1, role: skill, location: "Paris", model: "claude-sonnet-5-5", queryAllowed: allowed });
     assert.ok(outcome.ok);
-    // Twice the limit comes back: the role check that follows drops some.
-    assert.deepEqual(outcome.hits.map((h) => h.url), ["https://www.linkedin.com/in/seeker-fixture", "https://www.linkedin.com/in/open-fixture"]);
+    // 2.5 times the limit comes back: the role and location checks drop some.
+    assert.deepEqual(outcome.hits.map((h) => h.url), ["https://www.linkedin.com/in/seeker-fixture", "https://www.linkedin.com/in/open-fixture", "https://www.linkedin.com/in/cited-fixture"]);
     const prompt = JSON.parse(String(calls[0].init.body)).messages[0].content as string;
     assert.match(prompt, /Job-seeker searches:\n- "[^"]+" \("open to work"/);
     assert.match(prompt, /"en recherche"/);
+  });
+});
+
+test("the planned searches and the searcher location are sent; an unsupported location is dropped once", async () => {
+  const refused = reply({ type: "error", error: { type: "invalid_request_error", message: "not a country the search provider supports" } }, 400);
+  const done = reply({ stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 1 }, content: [] });
+  await withFetch([refused, done], async (calls) => {
+    const outcome = await searchLinkedInWithClaude(clearance(), "key", { query: skill, limit: 6, role: skill, location: "Paris", model: "claude-sonnet-5-5",
+      searches: [skill, `"${skill}" Paris`, "young graduate"], jobSeekerSearches: [`"${skill}" "open to work" Paris`],
+      userLocation: { city: "Paris", country: "FR" }, queryAllowed: allowed });
+    assert.ok(outcome.ok);
+    assert.equal(calls.length, 2);
+    const first = JSON.parse(String(calls[0].init.body));
+    assert.deepEqual(first.tools[0].user_location, { type: "approximate", city: "Paris", country: "FR" });
+    // Policy-failing planned searches are never asked for.
+    assert.doesNotMatch(first.messages[0].content, /young graduate/);
+    assert.match(first.messages[0].content, new RegExp(`- "${skill}" Paris`));
+    const second = JSON.parse(String(calls[1].init.body));
+    assert.equal(second.tools[0].user_location, undefined);
   });
 });
 

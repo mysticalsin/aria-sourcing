@@ -958,6 +958,7 @@ export function createSourcingActions({
       `@${user.login}`,
       latestState.candidates,
       weights,
+      { checkArea: false },
     );
     let authorized = false;
     const applied = await commitPersisted((previous) => {
