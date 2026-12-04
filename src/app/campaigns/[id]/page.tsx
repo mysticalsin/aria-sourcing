@@ -42,6 +42,7 @@ import { SearchAreaFields } from "@/components/campaigns/search-area-fields";
 import { geoTargetForJob } from "@/lib/geo/target";
 import { BriefInsightsCard, useDismissedInsights } from "@/components/campaigns/brief-insights-card";
 import { briefInsights } from "@/lib/needs/brief-insights";
+import { CrossCampaignMatches } from "@/components/campaigns/cross-campaign-matches";
 import { CampaignAutopilotCard } from "@/components/agents/campaign-autopilot-card";
 import { CampaignOdooBar } from "@/components/odoo/campaign-odoo";
 import { applyConfidentiality, hasOutreachPurpose } from "@/lib/confidential";
@@ -1513,6 +1514,8 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
               <CandidateTable candidates={filteredCandidates} onSelect={openCandidate} />
             </CardBody>
           </Card>
+
+          <CrossCampaignMatches campaign={c} onSelect={openCandidate} />
         </div>
       </TabPanel>
 
