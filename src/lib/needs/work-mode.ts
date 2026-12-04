@@ -3,7 +3,7 @@
 // is remote. Shared by the heuristic parser and the check on the model's
 // reading (a work mode the text does not state is dropped).
 
-import type { LocationType } from "@/lib/types";
+import type { EmploymentType, LocationType } from "@/lib/types";
 
 const FULLY_REMOTE =
   /fully remote|remote[- ]first|100\s?% remote|full[- ]remote|work from home|t[ée]l[ée]travail\s+(?:complet|total|int[ée]gral|[àa]\s+100\s?%)|100\s?%\s+(?:en\s+)?t[ée]l[ée]travail|(?:enti[èe]rement|totalement)\s+[àa]\s+distance/i;
@@ -26,5 +26,30 @@ export function workModeStatedIn(mode: LocationType, text: string): boolean {
   if (mode === "Remote") return FULLY_REMOTE.test(text) || REMOTE.test(text);
   if (mode === "Hybrid") return HYBRID.test(text);
   if (mode === "On-site") return ON_SITE.test(text);
+  return false;
+}
+
+/* ---- Employment type ------------------------------------------------------
+   "CDI, temps plein" is a permanent full-time job; "freelance", "portage",
+   "TJM" a contract; "temps partiel" part-time. A CDD (fixed term) is a
+   contract in ARIA's three types. */
+
+const CONTRACT = /\b(?:contractor|freelance|contract role|contract position|fixed[- ]term|day rate|cdd|portage(?: salarial)?|tjm|taux journalier|mission de \d+ mois)\b/i;
+const PART_TIME = /\bpart[- ]time\b|\btemps partiel\b|\bmi-temps\b/i;
+const FULL_TIME = /\bfull[- ]time\b|\bpermanent\b|\bcdi\b|\btemps (?:plein|complet)\b/i;
+
+/** The employment type a text states, "Unspecified" when none. */
+export function detectEmploymentType(text: string): EmploymentType {
+  if (CONTRACT.test(text)) return "Contract";
+  if (PART_TIME.test(text)) return "Part-time";
+  if (FULL_TIME.test(text)) return "Full-time";
+  return "Unspecified";
+}
+
+/** True when the text supports this employment type (a model's reading is kept). */
+export function employmentTypeStatedIn(type: EmploymentType, text: string): boolean {
+  if (type === "Contract") return CONTRACT.test(text) || /\bcontract\b/i.test(text);
+  if (type === "Part-time") return PART_TIME.test(text);
+  if (type === "Full-time") return FULL_TIME.test(text);
   return false;
 }

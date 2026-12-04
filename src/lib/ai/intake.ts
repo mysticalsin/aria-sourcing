@@ -16,7 +16,7 @@ import {
   URGENCY_LEVELS,
 } from "@/lib/types";
 import { evaluateNeedReadiness } from "@/lib/needs/readiness";
-import { workModeStatedIn } from "@/lib/needs/work-mode";
+import { employmentTypeStatedIn, workModeStatedIn } from "@/lib/needs/work-mode";
 import type { AiBriefInsight } from "@/lib/needs/brief-insights";
 import { buildClarificationEmail, parseEmailAndJD, type ParsedIntake } from "@/lib/mock-ai";
 import { resolveAiProvider } from "./provider";
@@ -264,12 +264,9 @@ export function groundLiveIntakeFields(
       (fields.seniority === "Mid" && /\bmid[- ]level\b|\bintermediate\b/i.test(source)))
       ? fields.seniority
       : undefined;
-  const employmentType = fields.employmentType &&
-    ((fields.employmentType === "Contract" && /\bcontract|contractor|freelance|day rate\b/i.test(source)) ||
-      (fields.employmentType === "Part-time" && /\bpart[- ]time\b/i.test(source)) ||
-      (fields.employmentType === "Full-time" && /\bfull[- ]time\b|\bpermanent\b/i.test(source)))
-      ? fields.employmentType
-      : undefined;
+  const employmentType = fields.employmentType && employmentTypeStatedIn(fields.employmentType, source)
+    ? fields.employmentType
+    : undefined;
   const locationType = fields.locationType && workModeStatedIn(fields.locationType, source)
     ? fields.locationType
     : undefined;

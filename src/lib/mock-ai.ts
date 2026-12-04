@@ -5,7 +5,7 @@ import { roleProfile } from "./roles";
 import type { SourceResult } from "./sourcing/candidate-mappers";
 import { detectLanguage, outreachStrings, REPLY_LEXICON } from "./i18n";
 import { evaluateNeedReadiness } from "./needs/readiness";
-import { detectWorkMode } from "./needs/work-mode";
+import { detectEmploymentType, detectWorkMode } from "./needs/work-mode";
 import { resolvePlace } from "./geo/places";
 import type { AiBriefInsight } from "./needs/brief-insights";
 import type {
@@ -605,13 +605,8 @@ export function parseEmailAndJD(input: { email: string; jd?: string }): ParsedIn
     title,
     department,
     seniority,
-    employmentType: /\b(contractor|freelance|contract role|contract position|fixed[- ]term|day rate)\b/i.test(text)
-      ? "Contract"
-      : /\bpart[- ]time\b/i.test(text)
-        ? "Part-time"
-        : /\bfull[- ]time\b|\bpermanent\b/i.test(text)
-          ? "Full-time"
-          : "Unspecified",
+    // English or French: "CDI, temps plein", "freelance", "temps partiel".
+    employmentType: detectEmploymentType(text),
     locationType,
     ...(location ? { location } : {}),
     regions: Array.from(new Set(regions)),

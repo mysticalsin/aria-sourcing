@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { countryFromLinkedInUrl, distanceKm, macroAreaCountries, resolvePlace } from "../src/lib/geo/places";
 import { geoTargetForJob, locationVerdict, WHOLE_COUNTRY } from "../src/lib/geo/target";
-import { detectWorkMode, workModeStatedIn } from "../src/lib/needs/work-mode";
+import { detectEmploymentType, detectWorkMode, employmentTypeStatedIn, workModeStatedIn } from "../src/lib/needs/work-mode";
 import { parseEmailAndJD } from "../src/lib/mock-ai";
 
 test("LinkedIn location strings resolve to a city, a region or a country", () => {
@@ -135,4 +135,17 @@ test("the heuristic reads a French brief's place", () => {
   // "in Python" is not a place.
   const none = parseEmailAndJD({ email: "Strong skills in Python required." });
   assert.equal(none.jobAnalysis.location ?? "", "");
+});
+
+test("employment type is read in English and French", () => {
+  assert.equal(detectEmploymentType("Contrat : CDI, temps plein"), "Full-time");
+  assert.equal(detectEmploymentType("Mission freelance, TJM 550 €"), "Contract");
+  assert.equal(detectEmploymentType("CDD de 6 mois"), "Contract");
+  assert.equal(detectEmploymentType("Poste à temps partiel"), "Part-time");
+  assert.equal(detectEmploymentType("Permanent, full-time role"), "Full-time");
+  assert.equal(detectEmploymentType("Autonome et rigoureux"), "Unspecified");
+  assert.equal(employmentTypeStatedIn("Full-time", "Contrat : CDI"), true);
+  assert.equal(employmentTypeStatedIn("Contract", "Contrat : CDI"), false);
+  const parsed = parseEmailAndJD({ email: "Ingénieur DevOps Senior (H/F)\nContrat : CDI, temps plein\nLocalisation : Lyon" });
+  assert.equal(parsed.jobAnalysis.employmentType, "Full-time");
 });

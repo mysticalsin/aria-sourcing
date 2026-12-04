@@ -61,15 +61,19 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "No Dust agent locked for this task." });
   }
 
+  // Dust is optional enrichment: "not set up here" is an expected answer (200,
+  // ok false), not an error the browser should log on every brief parse.
   const resolved = await resolveDustAuthority(session);
   if (!resolved.ok) {
-    const status = resolved.code === "backend_error" ? 503 : 409;
-    return NextResponse.json({ ok: false, error: "Dust integration is unavailable." }, { status });
+    if (resolved.code === "backend_error") {
+      return NextResponse.json({ ok: false, error: "Dust integration is unavailable." }, { status: 503 });
+    }
+    return NextResponse.json({ ok: false, code: "not_configured", error: "Dust integration is unavailable." });
   }
   const { authority } = resolved;
   const agentSId = authority.agentLocks[task];
   if (!agentSId) {
-    return NextResponse.json({ ok: false, error: "No Dust agent locked for this task." }, { status: 409 });
+    return NextResponse.json({ ok: false, code: "not_configured", error: "No Dust agent locked for this task." });
   }
 
   const result = await runDustAgent(
