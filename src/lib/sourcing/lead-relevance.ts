@@ -93,8 +93,17 @@ export function queryNamesRole(query: string, jd: RoleBrief): boolean {
   return showsTitle(new Set(wordsOf(query)), jd);
 }
 
+/** A search for the exact title phrase ("Ingénieur DevOps" in quotes) plus
+ *  a place: the engine matched that phrase on the page itself. */
+function exactRoleAndPlaceSearch(query: string, jd: RoleBrief): boolean {
+  const quoted = [...query.matchAll(/"([^"]+)"/g)].map((m) => m[1]!);
+  const exact = quoted.some((phrase) => showsTitle(new Set(wordsOf(phrase)), jd));
+  const unquoted = query.replace(/"[^"]*"|\([^)]*\)/g, " ").trim();
+  return exact && /\p{L}{3,}/u.test(unquoted);
+}
+
 /** Searches for the role a result came back from before it counts as
- *  evidence on its own (one match can be a sidebar mention on the page). */
+ *  evidence on its own: two, or one exact-title search with a place. */
 const ROLE_SEARCHES_NEEDED = 2;
 
 export function linkedInLeadRelevance(
@@ -120,9 +129,12 @@ export function linkedInLeadRelevance(
   // result shows no job at all but came back from several searches for the
   // role, the page names the role somewhere: keep it, said as such, unless
   // its text reads as a recruiter or a student.
-  const roleSearches = (lead.matchedQueries ?? []).filter((q) => queryNamesRole(q, jd)).length;
-  if (!lead.title.trim() && roleSearches >= ROLE_SEARCHES_NEEDED && !RECRUITER.test(all) && (entryRole || !STUDENT.test(all))) {
-    return { ok: true, unconfirmed: `Role not shown in the search result; the profile came back from ${roleSearches} searches for the role. Check the profile.` };
+  const roleQueries = (lead.matchedQueries ?? []).filter((q) => queryNamesRole(q, jd));
+  const roleSearches = roleQueries.length;
+  const exactWithPlace = roleQueries.some((q) => exactRoleAndPlaceSearch(q, jd));
+  const enough = roleSearches >= ROLE_SEARCHES_NEEDED || (exactWithPlace && Boolean(lead.company.trim()));
+  if (!lead.title.trim() && enough && !RECRUITER.test(all) && (entryRole || !STUDENT.test(all))) {
+    return { ok: true, unconfirmed: `Role to verify: the result does not show the job; the profile came back from ${roleSearches === 1 ? "a search" : `${roleSearches} searches`} for the role (${roleQueries[0]}). Check the profile.` };
   }
   if (!lead.title.trim() && !lead.snippet.trim()) {
     return { ok: false, reason: "No headline to check against the role" };

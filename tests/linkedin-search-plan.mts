@@ -100,12 +100,14 @@ test("a profile titled only \"Name - Company\" is kept when several role searche
   const c = { ...campaign, jobAnalysis: devops };
   const lead = (name: string, queries: string[], snippet = "") => extractLead({ url: `https://fr.linkedin.com/in/${name.toLowerCase()}-x`, title: `${name} Fixture - Mantu | LinkedIn`, snippet, countryHint: "FR", matchedQueries: queries }, "LinkedIn");
   const twice = lead("Ana", ['"Ingénieur DevOps" Lyon', '"DevOps Engineer" Lyon']);
-  const once = lead("Ben", ['"Ingénieur DevOps" Lyon']);
+  const once = lead("Ben", ["Ingénieur DevOps Kubernetes"]);
+  const exactOnce = lead("Eve", ['"Ingénieur DevOps" Villeurbanne']);
   const recruiter = lead("Cal", ['"Ingénieur DevOps" Lyon', '"DevOps Engineer" Lyon'], "Chargée de recrutement IT chez Mantu");
   assert.equal(twice.title, "");
-  const result = mapWebSearchCandidates([twice, once, recruiter], c, "q", "LinkedIn", []);
-  assert.deepEqual(result.accepted.map((x) => x.name), ["Ana Fixture"]);
-  assert.match(result.accepted[0]!.recentActivity, /Role not shown in the search result; the profile came back from 2 searches/);
+  const result = mapWebSearchCandidates([twice, once, recruiter, exactOnce], c, "q", "LinkedIn", []);
+  assert.deepEqual(result.accepted.map((x) => x.name).sort(), ["Ana Fixture", "Eve Fixture"]);
+  assert.match(result.accepted.find((x) => x.name === "Ana Fixture")!.recentActivity, /^Role to verify: .* came back from 2 searches for the role/);
+  assert.match(result.accepted.find((x) => x.name === "Eve Fixture")!.recentActivity, /came back from a search for the role \("Ingénieur DevOps" Villeurbanne\)/);
   const reasons = Object.fromEntries(result.skipped.map((x) => [x.name, x.reason]));
   assert.equal(reasons["Ben Fixture"], "No headline to check against the role");
   assert.ok(reasons["Cal Fixture"]);

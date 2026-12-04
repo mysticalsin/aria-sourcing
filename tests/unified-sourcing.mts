@@ -55,7 +55,7 @@ function fixture(steps?: SourceStep[]) {
 }
 
 test("source plan rejects duplicates, unbounded limits, caller-owned authority and the retired Apify source", () => {
-  assert.equal(SourcePlanSchema.safeParse([{ source: "WebSearch", query: "Go", limit: 51 }]).success, false);
+  assert.equal(SourcePlanSchema.safeParse([{ source: "WebSearch", query: "Go", limit: 101 }]).success, false);
   assert.equal(SourcePlanSchema.safeParse([{ source: "WebSearch", query: "Go", limit: 2, datasetId: "injected" }]).success, false);
   assert.equal(SourcePlanSchema.safeParse([{ source: "GitHub", query: "Go", limit: 2 }, { source: "GitHub", query: "Go", limit: 2 }]).success, false);
   assert.equal(SourcePlanSchema.safeParse([{ source: "LinkedIn", query: "Go", limit: 2 }]).success, false, "LinkedIn via Apify can no longer be planned");

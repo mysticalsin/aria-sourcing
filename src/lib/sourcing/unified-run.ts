@@ -189,8 +189,10 @@ export async function advanceUnifiedRun(job: CampaignSourcingJob, repo: UnifiedR
       const mapped = mapWebSearchCandidates(leads, c, step.query, "LinkedIn", state.candidates, effectiveWeights(c.scoringWeights, state.skills));
       for (let i = 0; i < unsafe; i++) mapped.skipped.push({ name: "", reason: "Not a LinkedIn profile URL" });
       // The search returns more than asked for (the role check drops some):
-      // keep the requested number, people looking for a job first.
-      const ranked = [...mapped.accepted].sort(compareForOutreach);
+      // keep the requested number: profiles whose result shows the role
+      // before those to verify, then people looking for a job first.
+      const toVerify = (c: { recentActivity: string }) => Number(c.recentActivity.startsWith("Role to verify"));
+      const ranked = [...mapped.accepted].sort((a, b) => toVerify(a) - toVerify(b) || compareForOutreach(a, b));
       mapped.accepted = ranked.slice(0, step.limit);
       for (const extra of ranked.slice(step.limit)) mapped.skipped.push({ name: extra.name, reason: "Beyond the requested number of profiles" });
       return mapped;

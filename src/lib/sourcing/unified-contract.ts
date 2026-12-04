@@ -6,9 +6,10 @@ export const SourceChoiceSchema = z.object({
   // StackOverflow: top answerers on the role's tags (public Stack Exchange API).
   source: z.enum(["WebSearch", "GitHub", "StackOverflow"]),
   query: z.string().trim().min(1).max(256),
-  // LinkedIn via web search up to 50 profiles; GitHub is capped at 20
-  // (orderedSteps), each profile costs one call of its hourly quota.
-  limit: z.number().int().min(1).max(50),
+  // LinkedIn via web search up to 100 profiles (the results of a run are
+  // paid for anyway); GitHub and Stack Overflow are capped at 20
+  // (orderedSteps), each profile costs one call of a free quota.
+  limit: z.number().int().min(1).max(100),
 }).strict();
 export const SourcePlanSchema = z.array(SourceChoiceSchema).min(1).max(3)
   .refine((sources) => new Set(sources.map((s) => s.source)).size === sources.length);
