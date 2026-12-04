@@ -9,7 +9,7 @@
 // blank; finding it is a separate enrichment step (same policy as GitHub sourcing).
 
 import type { JobSeekingSignal, SourcePlatform } from "@/lib/types";
-import { isPlaceOnly } from "@/lib/geo/places";
+import { isPlaceOnly, resolvePlace } from "@/lib/geo/places";
 import { detectJobSeeking } from "./job-seeking";
 
 export interface SearchHit {
@@ -158,7 +158,7 @@ export function extractLead(hit: SearchHit, platform: WebSearchPlatform): WebLea
     title = "";
   }
   const snippet = cleanSnippet(hit.snippet);
-  location ||= locationFromText(snippet);
+  location ||= locationFromText(snippet) || placeInText(snippet);
   // No headline in the title: use the snippet's first sentence only when it
   // reads like a job title; a bio sentence or a list of "similar profiles" is
   // not a headline.
@@ -180,8 +180,34 @@ export function cleanSnippet(text: string): string {
     .replace(/^\s*#{1,6}\s*/gm, "")
     .replace(/^\s*[-*•]\s+/gm, "")
     .replace(/[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}\u{FE0F}\u{200D}]/gu, "")
+    // Markdown emphasis and LinkedIn's signed-in banner are not profile text.
+    .replace(/\*\*|__|`/g, "")
+    .replace(/\bWelcome back\b\s*/gi, "")
+    .replace(/\\\|/g, "|")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/** A place written anywhere in result text the way LinkedIn writes it:
+ *  "Greater Lyon Area", "Lyon et périphérie", "Région de Paris",
+ *  "Brindas, Auvergne-Rhône-Alpes, France". */
+const PLACE_PHRASES = [
+  /\bGreater [\p{Lu}][\p{L}'-]+(?: [\p{Lu}][\p{L}'-]+)? (?:Metropolitan )?(?:Area|Region)\b/u,
+  /[\p{Lu}][\p{L}'-]+(?:[ -][\p{Lu}][\p{L}'-]+)* et p[ée]riph[ée]rie/u,
+  /\bR[ée]gion de [\p{Lu}][\p{L}'-]+/u,
+  /[\p{Lu}][\p{L}'-]+(?:[ -][\p{Lu}][\p{L}'-]+)*, [\p{Lu}][\p{L}'-]+(?:[ -][\p{L}'-]+)*, (?:France|Belgique|Belgium|Suisse|Switzerland|Luxembourg|Monaco|Maroc|Morocco|Tunisie|Tunisia|Canada|Espagne|Spain|Portugal|Italie|Italy|Allemagne|Germany|United Kingdom|Royaume-Uni|Netherlands|Pays-Bas)\b/u,
+];
+
+export function placeInText(text: string): string {
+  for (const [i, pattern] of PLACE_PHRASES.entries()) {
+    const match = pattern.exec(text);
+    if (!match) continue;
+    // "Town, Region, Country" ends with a country: a town the gazetteer does
+    // not know still gives its region and country.
+    const last = i === PLACE_PHRASES.length - 1;
+    if (last ? resolvePlace(match[0]) !== null : isPlaceOnly(match[0])) return match[0].trim();
+  }
+  return "";
 }
 
 function headlineFromSnippet(snippet: string): string {

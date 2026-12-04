@@ -100,7 +100,7 @@ test("job-seeker searches are requested and people looking for a job rank first"
   await withFetch([done], async (calls) => {
     const outcome = await searchLinkedInWithClaude(clearance(), "key", { query: skill, limit: 1, role: skill, location: "Paris", model: "claude-sonnet-5-5", queryAllowed: allowed });
     assert.ok(outcome.ok);
-    // 2.5 times the limit comes back: the role and location checks drop some.
+    // Up to 5 times the limit comes back: the role and location checks drop some.
     assert.deepEqual(outcome.hits.map((h) => h.url), ["https://www.linkedin.com/in/seeker-fixture", "https://www.linkedin.com/in/open-fixture", "https://www.linkedin.com/in/cited-fixture"]);
     const prompt = JSON.parse(String(calls[0].init.body)).messages[0].content as string;
     assert.match(prompt, /Job-seeker searches:\n- "[^"]+" \("open to work"/);

@@ -119,6 +119,14 @@ export function locationVerdict(
   const stated = (profile.location ?? "").trim();
   const place = stated ? resolvePlace(stated, prefer) : null;
 
+  // A region alone ("Auvergne-Rhône-Alpes" after a town the gazetteer does
+  // not know) that contains the search area says neither in nor out.
+  // (A region about the size of the area, Île-de-France for Paris, is in it.)
+  if (place && hasPoint(place) && place.kind === "region" && target.places.some(({ place: centre, radiusKm }) =>
+    hasPoint(centre) && distanceKm(place, centre) <= place.radiusKm && place.radiusKm > radiusKm + 30)) {
+    return { status: "unknown", detail: `${place.label}, town not recognised` };
+  }
+
   if (place && hasPoint(place)) {
     let nearest: { km: number; label: string; radius: number } | null = null;
     for (const { place: centre, radiusKm } of target.places) {

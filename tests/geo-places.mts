@@ -149,3 +149,11 @@ test("employment type is read in English and French", () => {
   const parsed = parseEmailAndJD({ email: "Ingénieur DevOps Senior (H/F)\nContrat : CDI, temps plein\nLocalisation : Lyon" });
   assert.equal(parsed.jobAnalysis.employmentType, "Full-time");
 });
+
+test("a vast region alone is not a place in the area; a region the size of the area is", () => {
+  const lyon = geoTargetForJob({ location: "Lyon", locationType: "Hybrid", regions: [] })!;
+  assert.equal(locationVerdict({ location: "La Roche-sur-Foron, Auvergne-Rhône-Alpes" }, lyon).status, "unknown");
+  assert.equal(locationVerdict({ location: "Brest, Bretagne, France" }, lyon).status, "mismatch");
+  const paris = geoTargetForJob({ location: "Paris", locationType: "Hybrid", regions: [] })!;
+  assert.equal(locationVerdict({ location: "Île-de-France, France" }, paris).status, "match");
+});

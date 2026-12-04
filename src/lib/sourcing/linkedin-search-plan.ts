@@ -97,6 +97,9 @@ export function linkedInSearchPlan(input: SearchPlanInput): { searches: string[]
 
   const variants: string[] = [];
   for (const title of titles) variants.push(`"${title}"${where(0)}`);
+  // The same words without quotes: "DevOps Engineer at X, Lyon" or
+  // "Ingénieur Cloud et DevOps" match it, not the exact phrase.
+  if (titles[0] && titles[0].includes(" ")) variants.push(`${titles[0]}${where(0)}`);
   for (const title of titles.slice(0, 2)) if (places[1]) variants.push(`"${title}"${where(1)}`);
   if (titles[0] && skills.length >= 2) variants.push(`"${titles[0]}" ${skills[0]} ${skills[1]}${where(0)}`);
   for (const [i, skill] of skills.entries()) {

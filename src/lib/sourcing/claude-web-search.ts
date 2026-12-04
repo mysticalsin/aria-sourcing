@@ -23,8 +23,9 @@ export { jobSeekerQueries };
    sourcing policy (protected criteria, unrelated to the role) are dropped. */
 
 const ENDPOINT = `https://${SOURCING_PROVIDER_HOSTS.Anthropic}/v1/messages`;
-/** A long search turn can pause; each resume is a new request. */
-const MAX_REQUESTS = 3;
+/** A long search turn can pause; each resume is a new request. Enough rounds
+ *  for every planned search to run. */
+const MAX_REQUESTS = 5;
 
 /** Uses the workspace's own Anthropic key (Settings), never the server's. */
 export function webSearchAnthropicConfig(settings: AiProviderSettings): { apiKeyId: string; model: string } | null {
@@ -83,10 +84,11 @@ Rules:
 - When you are done, list the people whose result shows they do this job, one per line, with one short factual sentence that quotes, copied from their search result: their headline or, when the title shows only a name and a company, the passage that shows their current job (an experience line such as "Ingénieur DevOps chez X"); and their location when the result shows it. Put first the people whose result says they are looking for a job, open to work or available ("Open to work", "En recherche", "Disponible"), and quote those words.
 - Leave out recruiters, students and interns (unless the role asks for them), people whose headline is a different job, and people whose result shows they live far from the requested location. Never invent a person, a title, a place or a detail.`;
 
-/** More results than asked for come back, since the role and location checks
- *  that follow (lead-relevance.ts, geo/target.ts) leave some out. */
+/** Results kept for the role and location checks (lead-relevance.ts,
+ *  geo/target.ts). They are already paid for: a low cap only throws good
+ *  profiles away (shift 475: a run hit a cap of 100 exactly). */
 export function webSearchHitCap(limit: number): number {
-  return Math.min(100, Math.max(limit, Math.ceil(limit * 2.5)));
+  return Math.min(250, Math.max(limit, limit * 5));
 }
 
 type Block = Record<string, unknown>;

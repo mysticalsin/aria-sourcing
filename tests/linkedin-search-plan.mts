@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { linkedInSearchPlan, placePhrases, searchableRole, searcherLocation } from "../src/lib/sourcing/linkedin-search-plan";
 import { mapGithubCandidates, mapWebSearchCandidates, type CandidateMappingCampaign } from "../src/lib/sourcing/candidate-mappers";
-import { extractLead, looksLikeLocation } from "../src/lib/sourcing/web-leads";
+import { cleanSnippet, extractLead, looksLikeLocation, placeInText } from "../src/lib/sourcing/web-leads";
 import { validateSourcingQuery } from "../src/lib/sourcing/query-policy";
 import { DEFAULT_SCORING_WEIGHTS } from "../src/lib/scoring";
 import type { JobAnalysis } from "../src/lib/types";
@@ -112,4 +112,14 @@ test("a profile titled only \"Name - Company\" is kept when several role searche
   // A cited experience line passes on its own.
   const cited = lead("Dee", ['"Ingénieur DevOps" Lyon'], "Ingénieur DevOps chez Mantu · Lyon, Auvergne-Rhône-Alpes, France");
   assert.deepEqual(mapWebSearchCandidates([cited], c, "q", "LinkedIn", []).accepted.map((x) => x.name), ["Dee Fixture"]);
+});
+
+test("result text: markdown and the signed-in banner go, LinkedIn place phrases are read", () => {
+  assert.equal(cleanSnippet("Welcome back **Ingénieur DevOps** \\| Cloud"), "Ingénieur DevOps | Cloud");
+  assert.equal(placeInText("DevOps Engineer Greater Lyon Area Contact Info Experience Worldline"), "Greater Lyon Area");
+  assert.equal(placeInText("Ingénieur DevOps · Lyon et périphérie · 500 relations"), "Lyon et périphérie");
+  assert.equal(placeInText("Experience: Acme · Brindas, Auvergne-Rhône-Alpes, France · 300 connections"), "Brindas, Auvergne-Rhône-Alpes, France");
+  assert.equal(placeInText("Python and Spark"), "");
+  const lead = extractLead({ url: "https://www.linkedin.com/in/u-x", title: "Ugo X - Worldline | LinkedIn", snippet: "Welcome back DevOps Engineer Greater Lyon Area Contact Info Experience Worldline" }, "LinkedIn");
+  assert.equal(lead.location, "Greater Lyon Area");
 });
