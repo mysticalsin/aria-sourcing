@@ -120,7 +120,7 @@ export function CommandSearch() {
           label: c.name,
           hint: `${c.currentTitle} · ${c.currentCompany}`,
           group: "Candidates",
-          run: () => router.push(`/candidates?focus=${c.id}`),
+          run: () => router.push(`/candidates?campaign=${encodeURIComponent(c.campaignId)}&focus=${encodeURIComponent(c.id)}`),
         }),
       );
 

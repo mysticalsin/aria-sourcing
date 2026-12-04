@@ -16,10 +16,10 @@ import {
 } from "@/components/ui";
 import { PageHeader, HydrationGate } from "@/components/app/page-header";
 import { CandidateTable } from "@/components/candidates/candidate-table";
-import { CandidateDrawer, isCandidateTab } from "@/components/candidates/candidate-drawer";
+import { CandidateDrawer, isCandidateTab, listNavigation } from "@/components/candidates/candidate-drawer";
 import { AddCandidateButton } from "@/components/candidates/add-candidate-dialog";
 import { SourcingFeed } from "@/components/tania/sourcing-feed";
-import { useActions, useActiveCampaign, useCandidates, useHydrated } from "@/lib/store";
+import { useActions, useActiveCampaign, useCampaigns, useCandidates, useHydrated } from "@/lib/store";
 import { corpusServerReadEnabled, supabaseEnabled } from "@/lib/supabase/config";
 import { CANDIDATE_STAGES, SOURCE_PLATFORMS, type Candidate, type CandidateStage } from "@/lib/types";
 import { cn, pluralize } from "@/lib/utils";
@@ -155,6 +155,17 @@ function CandidatesView() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const focus = searchParams.get("focus");
+  const campaigns = useCampaigns();
+  // ?campaign=<id>: one campaign's candidates (kept in the URL so the view
+  // can be shared, bookmarked and survives a refresh).
+  const campaignParam = searchParams.get("campaign") ?? "all";
+  const campaignFilter = campaignParam !== "all" && campaigns.some((c) => c.id === campaignParam) ? campaignParam : "all";
+  const setCampaignFilter = React.useCallback((value: string) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (value === "all") params.delete("campaign"); else params.set("campaign", value);
+    params.delete("focus");
+    router.replace(`/candidates${params.size ? `?${params.toString()}` : ""}`, { scroll: false });
+  }, [router, searchParams]);
   const focusTabParam = searchParams.get("tab");
   const focusTab = isCandidateTab(focusTabParam) ? focusTabParam : "overview";
   const serverPreview = corpusServerReadEnabled;
@@ -197,6 +208,7 @@ function CandidatesView() {
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
     const result = candidates.filter((c) => {
+      if (campaignFilter !== "all" && c.campaignId !== campaignFilter) return false;
       if (stage !== "all" && c.stage !== stage) return false;
       if (source !== "all" && c.sourcePlatform !== source) return false;
       if (availability !== "all" && availabilityRank(c) < (availability === "seeking" ? 2 : 1)) return false;
@@ -215,14 +227,14 @@ function CandidatesView() {
           : lastActivityIso(b) - lastActivityIso(a),
     );
     return result;
-  }, [candidates, query, stage, source, availability, sort]);
+  }, [candidates, campaignFilter, query, stage, source, availability, sort]);
 
   // Reset to page 1 whenever the result set could reshuffle out from under the
   // current page (filter/sort change or a bigger page size) — never leave the
   // user staring at a page that's now past the end.
   React.useEffect(() => {
     setPage(0);
-  }, [query, stage, source, availability, sort, pageSize]);
+  }, [campaignFilter, query, stage, source, availability, sort, pageSize]);
 
   const localTotalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const localClampedPage = Math.min(page, localTotalPages - 1);
@@ -261,7 +273,17 @@ function CandidatesView() {
   ];
 
   const hasActiveFilters = query.trim() !== "" || stage !== "all" || source !== "all";
-  const activeFilterCount = (stage !== "all" ? 1 : 0) + (source !== "all" ? 1 : 0) + (availability !== "all" ? 1 : 0);
+  const activeFilterCount = (campaignFilter !== "all" ? 1 : 0) + (stage !== "all" ? 1 : 0) + (source !== "all" ? 1 : 0) + (availability !== "all" ? 1 : 0);
+  const campaignCounts = React.useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const c of candidates) counts.set(c.campaignId, (counts.get(c.campaignId) ?? 0) + 1);
+    return counts;
+  }, [candidates]);
+  const campaignOptions = React.useMemo(() => [
+    { value: "all", label: "All campaigns" },
+    ...campaigns.map((c) => ({ value: c.id, label: `${c.title} (${campaignCounts.get(c.id) ?? 0})` })),
+  ], [campaigns, campaignCounts]);
+  const filteredCampaign = campaigns.find((c) => c.id === campaignFilter);
   const [filtersOpen, setFiltersOpen] = React.useState(false);
 
   function clearFilters() {
@@ -470,6 +492,14 @@ function CandidatesView() {
           className={cn("flex w-full flex-col gap-2 sm:w-auto sm:flex-row", !filtersOpen && "max-sm:hidden")}
         >
           <Select
+            id="candidate-campaign"
+            aria-label="Campaign"
+            className="sm:w-56"
+            options={campaignOptions}
+            value={campaignFilter}
+            onChange={(e) => setCampaignFilter(e.target.value)}
+          />
+          <Select
             id="candidate-sort"
             aria-label="Sort by"
             className="sm:w-40"
@@ -525,7 +555,9 @@ function CandidatesView() {
         </span>{" "}
         {serverPreview
           ? pluralize(serverCandidates.total, "server candidate")
-          : `of ${pluralize(candidates.length, "candidate")} across all campaigns`}
+          : filteredCampaign
+            ? `of ${pluralize(campaignCounts.get(filteredCampaign.id) ?? 0, "candidate")} in ${filteredCampaign.title}`
+            : `of ${pluralize(candidates.length, "candidate")} across all campaigns`}
         {serverPreview && serverCandidates.loading ? " (loading)" : ""}
       </p>
 
@@ -616,7 +648,7 @@ function CandidatesView() {
         <CardBody>
           <CandidateTable
             candidates={paged}
-            showCampaign
+            showCampaign={campaignFilter === "all"}
             emptyState={tableEmptyState}
             selectedIds={serverPreview ? undefined : visibleSelectedIds}
             onToggleSelect={serverPreview ? undefined : toggleSelect}
@@ -677,6 +709,7 @@ function CandidatesView() {
         initialTab={selected?.id === focus ? focusTab : "overview"}
         revealOnOpen={selected?.id === focus && searchParams.get("added") === "1"}
         linkedInOutreachId={selected?.id === focus ? searchParams.get("outreach") : null}
+        navigation={serverPreview ? null : listNavigation(filtered, selected, setSelected)}
       />
     </HydrationGate>
   );

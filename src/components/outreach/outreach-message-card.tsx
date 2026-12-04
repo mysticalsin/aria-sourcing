@@ -379,7 +379,7 @@ export function OutreachMessageCard({
               </Button>
               {candidate?.linkedinUrl && (
                 <Link
-                  href={`/candidates?focus=${encodeURIComponent(message.candidateId)}&tab=linkedin&outreach=${encodeURIComponent(message.id)}`}
+                  href={`/candidates?campaign=${encodeURIComponent(message.campaignId)}&focus=${encodeURIComponent(message.candidateId)}&tab=linkedin&outreach=${encodeURIComponent(message.id)}`}
                   data-send-with-linkedin
                   className="text-sm font-semibold text-[#0a66c2] underline-offset-2 hover:underline"
                 >
@@ -492,7 +492,7 @@ export function OutreachMessageCard({
           )}
           {candidate && (
             <Link
-              href={`/candidates?focus=${candidate.id}`}
+              href={`/candidates?campaign=${encodeURIComponent(candidate.campaignId)}&focus=${encodeURIComponent(candidate.id)}`}
               className="ml-auto inline-flex items-center gap-1 text-sm font-semibold text-electric transition hover:text-electric/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric rounded-full"
             >
               View candidate

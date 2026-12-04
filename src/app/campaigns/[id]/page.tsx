@@ -35,7 +35,7 @@ import { StagePipeline } from "@/components/shared/stage-pipeline";
 import { ActivityTimeline } from "@/components/shared/activity-timeline";
 import { CandidateTable } from "@/components/candidates/candidate-table";
 import { compareForOutreach } from "@/lib/sourcing/job-seeking";
-import { CandidateDrawer } from "@/components/candidates/candidate-drawer";
+import { CandidateDrawer, listNavigation } from "@/components/candidates/candidate-drawer";
 import { AddCandidateButton } from "@/components/candidates/add-candidate-dialog";
 import { CampaignSourcingPanel } from "@/components/run/campaign-sourcing-panel";
 import { SearchAreaFields } from "@/components/campaigns/search-area-fields";
@@ -1444,7 +1444,10 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
               <div className="flex flex-wrap items-end justify-between gap-3 text-sm text-muted sm:col-span-2 lg:col-span-2">
                 <span>
                   Showing <span className="mx-1 font-semibold text-ink">{filteredCandidates.length}</span> of{" "}
-                  {candidates.length}. Open a candidate to score, generate outreach, or book.
+                  {candidates.length}. Open a candidate to score, generate outreach, or book.{" "}
+                  <Link href={`/candidates?campaign=${encodeURIComponent(c.id)}`} className="font-semibold text-electric hover:underline">
+                    Open in Candidates
+                  </Link>
                 </span>
                 <AddCandidateButton campaignId={c.id} />
               </div>
@@ -1679,7 +1682,8 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
         </div>
       </TabPanel>
 
-      <CandidateDrawer candidate={selected} open={drawerOpen} onClose={() => setDrawerOpen(false)} />
+      <CandidateDrawer candidate={selected} open={drawerOpen} onClose={() => setDrawerOpen(false)}
+        navigation={listNavigation(filteredCandidates, selected, setSelected)} />
     </div>
   );
 }

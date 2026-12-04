@@ -16,6 +16,7 @@ export function Drawer({
   description,
   children,
   footer,
+  headerActions,
   width = "max-w-xl",
 }: {
   open: boolean;
@@ -24,6 +25,8 @@ export function Drawer({
   description?: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
+  /** Controls next to the close button (e.g. previous / next record). */
+  headerActions?: React.ReactNode;
   width?: string;
 }) {
   const panelRef = React.useRef<HTMLDivElement>(null);
@@ -83,6 +86,8 @@ export function Drawer({
             </h2>
             {description && <p className="mt-1 text-sm text-muted">{description}</p>}
           </div>
+          <div className="flex shrink-0 items-center gap-1">
+          {headerActions}
           <button
             onClick={onClose}
             aria-label="Close panel"
@@ -90,6 +95,7 @@ export function Drawer({
           >
             <X className="h-5 w-5" />
           </button>
+          </div>
         </div>
         <div className="flex-1 overflow-y-auto overscroll-contain p-6">{children}</div>
         {footer && <div className="border-t border-violet/10 p-4">{footer}</div>}

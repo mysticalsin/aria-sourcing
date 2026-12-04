@@ -260,6 +260,8 @@ function OutreachView() {
   const { toast } = useToast();
   const searchParams = useSearchParams();
   const campaignParam = searchParams.get("campaign");
+  // ?message=<id>: a draft just made from a candidate page, opened and in view.
+  const messageParam = searchParams.get("message");
 
   const [campaignFilter, setCampaignFilter] = React.useState<string>(campaignParam ?? "all");
   const [sentOpen, setSentOpen] = React.useState(false);
@@ -276,6 +278,14 @@ function OutreachView() {
   // One pending draft unfolded at a time; the composer lives in a drawer.
   const [expandedId, setExpandedId] = React.useState<string | null>(null);
   const [composerOpen, setComposerOpen] = React.useState(false);
+  React.useEffect(() => {
+    if (!messageParam) return;
+    setExpandedId(messageParam);
+    const timer = window.setTimeout(() => {
+      document.getElementById(`outreach-${messageParam}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [messageParam]);
 
   function toggleGlassBox(messageId: string) {
     setGlassBoxId((prev) => (prev === messageId ? null : messageId));
@@ -546,8 +556,8 @@ function OutreachView() {
               ) : (
                 <div className="space-y-2">
                   {pendingFiltered.map((m) => (
+                    <div key={m.id} id={`outreach-${m.id}`} className={m.id === messageParam ? "rounded-2xl ring-2 ring-electric/40" : undefined}>
                     <PendingRow
-                      key={m.id}
                       message={m}
                       expanded={expandedId === m.id}
                       onToggle={() => setExpandedId((prev) => (prev === m.id ? null : m.id))}
@@ -556,6 +566,7 @@ function OutreachView() {
                       glassBoxOpen={glassBoxId === m.id}
                       onToggleGlassBox={() => toggleGlassBox(m.id)}
                     />
+                    </div>
                   ))}
                 </div>
               )}
@@ -578,7 +589,7 @@ function OutreachView() {
                 </div>
                 <div className="space-y-5">
                   {pendingManualFiltered.map((m) => (
-                    <div key={m.id} className="space-y-2">
+                    <div key={m.id} id={`outreach-${m.id}`} className="space-y-2">
                       <WhyThisPersonChip message={m} />
                       <OutreachMessageCard message={m} />
                     </div>

@@ -69,6 +69,8 @@ import { INTERVIEW_OUTCOMES, LEAD_SOURCES } from "@/lib/types";
 import {
   Ban,
   Bookmark,
+  ChevronLeft,
+  ChevronRight,
   Briefcase,
   Building2,
   CalendarPlus,
@@ -469,6 +471,34 @@ function OnboardingPanel({ c }: { c: Candidate }) {
   );
 }
 
+export interface CandidateNavigation {
+  /** 0-based position in the list. */
+  index: number;
+  total: number;
+  onPrev: () => void;
+  onNext: () => void;
+}
+
+/** Previous / next within a list, for the drawer opened from that list. */
+export function listNavigation(list: Candidate[], current: Candidate | null, open: (c: Candidate) => void): CandidateNavigation | null {
+  if (!current) return null;
+  const index = list.findIndex((c) => c.id === current.id);
+  if (index < 0 || list.length < 2) return null;
+  return {
+    index,
+    total: list.length,
+    onPrev: () => { if (index > 0) open(list[index - 1]!); },
+    onNext: () => { if (index < list.length - 1) open(list[index + 1]!); },
+  };
+}
+
+function isTyping(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
+}
+
 export function CandidateDrawer({
   candidate,
   open,
@@ -476,6 +506,7 @@ export function CandidateDrawer({
   initialTab = "overview",
   revealOnOpen = false,
   linkedInOutreachId = null,
+  navigation = null,
 }: {
   candidate: Candidate | null;
   open: boolean;
@@ -487,6 +518,8 @@ export function CandidateDrawer({
   revealOnOpen?: boolean;
   /** An approved LinkedIn outreach draft to send from the LinkedIn tab. */
   linkedInOutreachId?: string | null;
+  /** Previous / next candidate of the list the drawer was opened from. */
+  navigation?: CandidateNavigation | null;
 }) {
   const actions = useActions();
   const role = useRole();
@@ -716,6 +749,27 @@ export function CandidateDrawer({
       ? message
       : null;
   }, [linkedInOutreachId, outreach, candidate?.id]);
+  // Messages for this person still waiting for someone in Outreach.
+  const waitingOutreach = useMemo(
+    () => candidateId
+      ? outreach.filter((m) => m.candidateId === candidateId && (m.status === "Draft" || m.status === "Needs Approval" || m.status === "Pending Manual Send"))
+      : [],
+    [outreach, candidateId],
+  );
+  // J / K (or Alt + arrows) move to the next / previous candidate of the list.
+  useEffect(() => {
+    if (!open || !navigation) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping(e.target) || e.metaKey || e.ctrlKey) return;
+      const next = e.key === "j" || (e.altKey && e.key === "ArrowRight");
+      const prev = e.key === "k" || (e.altKey && e.key === "ArrowLeft");
+      if (!next && !prev) return;
+      e.preventDefault();
+      if (next) navigation.onNext(); else navigation.onPrev();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open, navigation]);
   const latestOutreachMessage = useMemo(() => {
     if (!candidateId) return undefined;
     return outreach
@@ -798,12 +852,13 @@ export function CandidateDrawer({
     setGenerating(null);
     if (msg) {
       toast({
-        title: draftChannel === "LinkedIn" ? "LinkedIn message drafted" : "Email drafted",
+        title: draftChannel === "LinkedIn" ? "LinkedIn message drafted, not sent" : "Email drafted, not sent",
         description:
           draftChannel === "LinkedIn"
-            ? `${c.name}: approve it in Outreach, then "Send with my LinkedIn".`
-            : `${c.name}: review in the outreach queue.`,
+            ? `${c.name}: the draft waits in Outreach. Read it there; approving it sends it from your LinkedIn.`
+            : `${c.name}: the draft waits in Outreach for your approval.`,
         variant: "success",
+        action: { label: "Open it in Outreach", href: `/outreach?campaign=${encodeURIComponent(c.campaignId)}&message=${encodeURIComponent(msg.id)}` },
       });
     } else {
       toast({ title: "Could not generate outreach", variant: "error" });
@@ -1338,6 +1393,31 @@ export function CandidateDrawer({
       }
       footer={footer}
       width="max-w-5xl"
+      headerActions={navigation ? (
+        <div className="mr-1 flex items-center gap-0.5 text-sm text-muted" data-candidate-nav>
+          <button
+            type="button"
+            onClick={navigation.onPrev}
+            disabled={navigation.index === 0}
+            aria-label="Previous candidate"
+            title="Previous candidate (K)"
+            className="rounded-full p-2 hover:bg-ink/5 hover:text-ink disabled:opacity-30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-electric"
+          >
+            <ChevronLeft className="h-5 w-5" />
+          </button>
+          <span className="tabular-nums">{navigation.index + 1} / {navigation.total}</span>
+          <button
+            type="button"
+            onClick={navigation.onNext}
+            disabled={navigation.index >= navigation.total - 1}
+            aria-label="Next candidate"
+            title="Next candidate (J)"
+            className="rounded-full p-2 hover:bg-ink/5 hover:text-ink disabled:opacity-30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-electric"
+          >
+            <ChevronRight className="h-5 w-5" />
+          </button>
+        </div>
+      ) : undefined}
     >
       <div className="space-y-6 animate-fade-in">
         <div className="rounded-2xl border border-line bg-surface/80 p-4 sm:p-5">
@@ -1349,9 +1429,11 @@ export function CandidateDrawer({
                   {c.stage}
                 </Badge>
                 {campaign && (
-                  <Badge tone="electric" size="sm">
-                    {campaign.title}
-                  </Badge>
+                  <Link href={`/campaigns/${campaign.id}`} title="Open the campaign" className="rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-electric">
+                    <Badge tone="electric" size="sm">
+                      {campaign.title}
+                    </Badge>
+                  </Link>
                 )}
                 {c.provenance === "synthetic" && (
                   <Badge tone="warning" size="sm" title="Demo data: not a real sourced profile">
@@ -1552,6 +1634,22 @@ export function CandidateDrawer({
             {(review.key === "fit" || review.key === "contact") && <button type="button" onClick={() => setTab("evidence")} className="text-sm font-semibold text-electric underline">Review evidence and contact</button>}
           </span>
         </section>
+
+        {waitingOutreach.length > 0 && (
+          <section aria-label="Outreach waiting" className="space-y-1 rounded-2xl border border-tangerine/30 bg-tangerine-soft/40 px-4 py-3 text-sm" data-outreach-waiting-for-candidate>
+            {waitingOutreach.map((m) => (
+              <p key={m.id} className="flex flex-wrap items-center gap-x-2">
+                <span className="font-semibold text-ink">
+                  {m.channel} {m.status === "Pending Manual Send" ? "message approved, not sent yet" : "draft waiting for approval"}
+                </span>
+                <span className="text-muted">· nothing has left yet</span>
+                <Link href={`/outreach?campaign=${encodeURIComponent(m.campaignId)}&message=${encodeURIComponent(m.id)}`} className="ml-auto font-semibold text-electric underline">
+                  Open in Outreach
+                </Link>
+              </p>
+            ))}
+          </section>
+        )}
 
         <div className="sticky -top-6 z-10 -mx-6 bg-surface/90 px-6 py-2 backdrop-blur">
           <Tabs items={drawerTabs} value={tab} onValueChange={(v) => setTab(v as CandidateTab)} idBase="candidate-tab" label="Candidate sections" />

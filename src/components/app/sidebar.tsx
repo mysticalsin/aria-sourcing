@@ -8,6 +8,7 @@ import { NAV_ITEMS, NAV_SECTIONS, NEW_CAMPAIGN_HREF, isNavActive, type NavItem }
 import { AriaLockup } from "./logo";
 import { GraduationCap, Plus } from "lucide-react";
 import { useTutorial } from "@/components/tutorial/tutorial";
+import { useOutreach } from "@/lib/store";
 
 export function Sidebar() {
   const pathname = usePathname();
@@ -68,8 +69,19 @@ export function Sidebar() {
   );
 }
 
+/** Outreach messages waiting for a person: to approve, or to send by hand. */
+function useOutreachWaiting(): number {
+  const outreach = useOutreach();
+  return React.useMemo(
+    () => outreach.filter((m) => m.status === "Needs Approval" || m.status === "Pending Manual Send").length,
+    [outreach],
+  );
+}
+
 function SidebarLink({ item, active }: { item: NavItem; active: boolean }) {
   const Icon = item.icon;
+  const waiting = useOutreachWaiting();
+  const badge = item.href === "/outreach" && waiting > 0 ? waiting : 0;
   return (
     <li>
       <Link
@@ -84,6 +96,16 @@ function SidebarLink({ item, active }: { item: NavItem; active: boolean }) {
       >
         <Icon className={cn("h-[18px] w-[18px]", active ? "text-violet" : "text-muted group-hover:text-ink")} />
         <span className="flex-1">{item.label}</span>
+        {badge > 0 && (
+          <span
+            className="min-w-[1.25rem] rounded-full bg-electric px-1.5 py-0.5 text-center text-[0.6875rem] font-bold leading-none text-white"
+            aria-label={`${badge} outreach message${badge === 1 ? "" : "s"} waiting for you`}
+            title="Messages to approve or to send by hand"
+            data-outreach-waiting
+          >
+            {badge > 99 ? "99+" : badge}
+          </span>
+        )}
       </Link>
     </li>
   );

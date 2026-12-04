@@ -1,20 +1,28 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { CheckCircle2, AlertTriangle, Info, XCircle, X } from "lucide-react";
 
 type ToastVariant = "success" | "error" | "info" | "warning";
+
+/** A link shown under the message ("Open in Outreach"). */
+export interface ToastAction {
+  label: string;
+  href: string;
+}
 
 interface Toast {
   id: number;
   title: string;
   description?: string;
   variant: ToastVariant;
+  action?: ToastAction;
 }
 
 interface ToastContextValue {
-  toast: (t: { title: string; description?: string; variant?: ToastVariant }) => void;
+  toast: (t: { title: string; description?: string; variant?: ToastVariant; action?: ToastAction }) => void;
 }
 
 const ToastContext = React.createContext<ToastContextValue | null>(null);
@@ -36,12 +44,13 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const toast = React.useCallback(
-    (t: { title: string; description?: string; variant?: ToastVariant }) => {
+    (t: { title: string; description?: string; variant?: ToastVariant; action?: ToastAction }) => {
       counter += 1;
       const id = counter;
-      const next: Toast = { id, title: t.title, description: t.description, variant: t.variant ?? "info" };
+      const next: Toast = { id, title: t.title, description: t.description, variant: t.variant ?? "info", ...(t.action ? { action: t.action } : {}) };
       setToasts((prev) => [...prev, next]);
-      window.setTimeout(() => remove(id), 4600);
+      // A toast with a link stays long enough to be clicked.
+      window.setTimeout(() => remove(id), t.action ? 9000 : 4600);
     },
     [remove],
   );
@@ -66,6 +75,11 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold text-ink">{t.title}</p>
               {t.description && <p className="mt-0.5 text-sm text-muted">{t.description}</p>}
+              {t.action && (
+                <Link href={t.action.href} onClick={() => remove(t.id)} className="mt-1.5 inline-block text-sm font-semibold text-electric hover:underline">
+                  {t.action.label} →
+                </Link>
+              )}
             </div>
             <button
               onClick={() => remove(t.id)}
