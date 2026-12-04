@@ -12,6 +12,7 @@ import {
 } from "@/components/odoo/api";
 import { OdooErasures } from "@/components/odoo/odoo-erasures";
 import { OdooLiveUpdates } from "@/components/odoo/odoo-live-updates";
+import { OdooCampaignLinks } from "@/components/odoo/odoo-campaign-links";
 import { useRole } from "@/lib/store";
 import { can } from "@/lib/rbac";
 import { formatTimeAgo } from "@/lib/utils";
@@ -293,6 +294,8 @@ export function OdooPanel() {
             </>
           )}
         </div>
+
+        <OdooCampaignLinks />
 
         {isAdmin && <OdooLiveUpdates connection={connection} onConnection={setConnection} />}
         {isAdmin && <OdooErasures />}

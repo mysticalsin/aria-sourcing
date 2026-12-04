@@ -13,7 +13,7 @@ import { notifyOdooChanged, useOdooCampaign, useOdooConnected } from "./use-odoo
  * Campaign page strip: which Odoo job position this campaign feeds, how many
  * of its candidates are in Odoo, and the sync that brings Odoo's stages back
  * (also pushed by Odoo itself when live updates are on).
- * Renders nothing while Odoo is not connected for the workspace.
+ * Renders nothing while Odoo is not connected or the campaign is not linked.
  */
 export function CampaignOdooBar({ campaignId }: { campaignId: string }) {
   const connected = useOdooConnected();
@@ -41,7 +41,9 @@ export function CampaignOdooBar({ campaignId }: { campaignId: string }) {
     });
   }, [candidates, odoo.changes, toast]);
 
-  if (!connected) return null;
+  // A campaign that is not linked to an Odoo job shows nothing about Odoo;
+  // campaigns are linked in Settings > Odoo or by "Import from Odoo".
+  if (!connected || !odoo.link) return null;
 
   async function link(jobId: number) {
     setLinking(true);

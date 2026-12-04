@@ -23,6 +23,7 @@ import { VerifyProfileFields, readVerifiedProfile } from "@/components/candidate
 import { inPocScope } from "@/components/app/nav";
 import { CandidateLinkedIn, LinkedInQuickAction, linkedInContactBlock } from "@/components/linkedin/candidate-linkedin";
 import { CandidateOdooAction } from "@/components/odoo/candidate-odoo";
+import { useOdooConnected } from "@/components/odoo/use-odoo";
 import { bookingCalendarSummary } from "@/lib/booking-status";
 import { useActions, useApiKeys, useCampaign, useCandidate, useOutreach, useRole, useSettings } from "@/lib/store";
 import { candidateEnrichmentBlocker, candidateExclusionBlocker, candidateReview } from "@/lib/candidate-review";
@@ -491,6 +492,8 @@ export function CandidateDrawer({
   const role = useRole();
   const { toast } = useToast();
   const confirm = useConfirm();
+  // Odoo is named in the erasure warning only when this workspace uses it.
+  const odooConnected = useOdooConnected();
   // Always read the LIVE record so in-drawer mutations (stage, compliance, history)
   // reflect immediately instead of showing the click-time snapshot.
   const liveCandidate = useCandidate(candidate?.id);
@@ -899,7 +902,7 @@ export function CandidateDrawer({
   const handleAnonymize = async () => {
     if (erasureTombstone) return;
     const scope = captureErasureScope();
-    const confirmed = await confirm({ title: `Anonymize ${c.name}?`, description: "This removes operational candidate data and provider receipts. If the candidate was sent to Odoo, the Odoo applicant is deleted too, unless hired there. Required suppression records follow their controlled retention policy. This cannot be undone.", confirmLabel: "Anonymize", danger: true });
+    const confirmed = await confirm({ title: `Anonymize ${c.name}?`, description: `This removes operational candidate data and provider receipts.${odooConnected ? " If the candidate was sent to Odoo, the Odoo applicant is deleted too, unless hired there." : ""} Required suppression records follow their controlled retention policy. This cannot be undone.`, confirmLabel: "Anonymize", danger: true });
     if (!isErasureScopeCurrent(scope) || !confirmed) return;
     if (rejectionTimer.current) clearTimeout(rejectionTimer.current);
     if (phoneTimer.current) clearTimeout(phoneTimer.current);

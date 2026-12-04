@@ -59,9 +59,8 @@ export function CandidateOdooAction({
     );
   }
   if (odoo.loading || !can(role, "source")) return null;
-  if (!odoo.link) {
-    return <p className="max-w-[220px] text-xs text-muted sm:text-right">Link the campaign to an Odoo job to send candidates to Odoo.</p>;
-  }
+  // Unlinked campaign: nothing about Odoo (link it in Settings > Odoo).
+  if (!odoo.link) return null;
 
   async function send() {
     if (!odoo.link) return;
