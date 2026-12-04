@@ -81,7 +81,7 @@ const SYSTEM = `You find candidates for a recruiter by searching public LinkedIn
 Rules:
 - Search only for the role in the request. Make every search listed in the request, exactly as written and in that order, then the job-seeker searches, exactly as written. If searches remain, at most two close variants: a synonym of the job title or a required skill, always with the location.
 - Never search on age, gender, ethnicity, religion, nationality, disability, family status, schools or universities.
-- When you are done, list the people whose result shows they do this job, one per line, with one short factual sentence that quotes, copied from their search result: their headline or, when the title shows only a name and a company, the passage that shows their current job (an experience line such as "Ingénieur DevOps chez X"); and their location when the result shows it. Put first the people whose result says they are looking for a job, open to work or available ("Open to work", "En recherche", "Disponible"), and quote those words.
+- When you are done, go through every profile the searches returned, including those whose title shows only a name and a company. For each person whose result shows they do this job anywhere (headline, an experience line such as "Ingénieur DevOps chez X", the about text), write one line with one short factual sentence that quotes that passage and, when the result shows it, their location, both copied from the search result. Put first the people whose result says they are looking for a job, open to work or available ("Open to work", "En recherche", "Disponible"), and quote those words.
 - Leave out recruiters, students and interns (unless the role asks for them), people whose headline is a different job, and people whose result shows they live far from the requested location. Never invent a person, a title, a place or a detail.`;
 
 /** Results kept for the role and location checks (lead-relevance.ts,
@@ -131,7 +131,7 @@ export async function searchLinkedInWithClaude(clearance: ProviderClearance, key
     try {
       response = await sourcingFetch(clearance, ENDPOINT, { method: "POST", headers: anthropicHeaders(key), signal: request.signal,
         body: JSON.stringify({
-          model: request.model, max_tokens: 8192, system: SYSTEM, messages,
+          model: request.model, max_tokens: 16000, system: SYSTEM, messages,
           tools: [{ type: "web_search_20250305", name: "web_search", max_uses: maxUses, allowed_domains: ["linkedin.com/in"],
             ...(userLocation ? { user_location: { type: "approximate", ...userLocation } } : {}) }],
           ...(anthropicSupportsEffort(request.model) ? { output_config: { effort: "low" } } : {}),

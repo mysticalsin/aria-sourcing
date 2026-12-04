@@ -123,3 +123,9 @@ test("result text: markdown and the signed-in banner go, LinkedIn place phrases 
   const lead = extractLead({ url: "https://www.linkedin.com/in/u-x", title: "Ugo X - Worldline | LinkedIn", snippet: "Welcome back DevOps Engineer Greater Lyon Area Contact Info Experience Worldline" }, "LinkedIn");
   assert.equal(lead.location, "Greater Lyon Area");
 });
+
+test("the plan sweeps the towns of the area", () => {
+  const plan = linkedInSearchPlan({ reviewedQuery: "x Data", jd: { ...jd, location: "Lyon" }, budget: 30 });
+  for (const town of ["Villeurbanne", "Écully"]) assert.ok(plan.searches.some((q) => q.endsWith(` ${town}`)), town);
+  assert.ok(!plan.searches.some((q) => / Grenoble$/.test(q)));
+});

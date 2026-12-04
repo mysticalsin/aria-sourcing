@@ -11,7 +11,7 @@
 
 import type { Candidate, JobAnalysis } from "@/lib/types";
 import { geoTargetForJob } from "@/lib/geo/target";
-import { countryName, placeSearchLabels } from "@/lib/geo/places";
+import { countryName, placeSearchLabels, townsAround } from "@/lib/geo/places";
 
 /** Level words a brief puts in a title but most people leave out of their
  *  headline: a quoted "Ingénieur DevOps Senior" would miss most of them. */
@@ -33,6 +33,13 @@ export function placePhrases(jd: Pick<JobAnalysis, "location" | "locationType" |
   const phrases = target.places.flatMap(({ place }) => placeSearchLabels(place));
   if (target.countries.length <= 3) phrases.push(...target.countries.map(countryName));
   return [...new Set(phrases.map((p) => clean(p, 60)).filter(Boolean))].slice(0, 3);
+}
+
+function nearbyTowns(jd: Pick<JobAnalysis, "location" | "locationType" | "regions"> & { searchRadiusKm?: number | null }): string[] {
+  const target = geoTargetForJob(jd);
+  const first = target?.places[0];
+  if (!first || first.place.kind !== "city" || typeof first.place.lat !== "number" || typeof first.place.lon !== "number") return [];
+  return townsAround({ lat: first.place.lat, lon: first.place.lon, country: first.place.country, label: first.place.label }, Math.max(first.radiusKm, 15));
 }
 
 /** The approximate searcher location given to the web search tool, so the
@@ -105,6 +112,12 @@ export function linkedInSearchPlan(input: SearchPlanInput): { searches: string[]
   for (const [i, skill] of skills.entries()) {
     const title = titles[i % Math.max(1, titles.length)];
     if (title) variants.push(`"${title}" ${skill}${where(i % Math.max(1, places.length))}`);
+  }
+  // The towns of the area people write on their profile instead of the city:
+  // each returns other people than "Title City".
+  for (const [i, town] of nearbyTowns(jd).entries()) {
+    const title = titles[i % Math.max(1, Math.min(2, titles.length))];
+    if (title) variants.push(`"${title}" ${town}`);
   }
   const unique = [...new Set(variants.map((q) => q.trim()))].filter((q) => q && q !== input.reviewedQuery.trim());
   const shift = unique.length ? (input.offset ?? 0) % unique.length : 0;

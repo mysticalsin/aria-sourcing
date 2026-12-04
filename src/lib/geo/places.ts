@@ -208,3 +208,15 @@ export function placeSearchLabels(place: ResolvedPlace): string[] {
   const labels = entry?.searchLabels?.length ? entry.searchLabels : [place.label];
   return [...new Set(labels)];
 }
+
+/** Listed towns within `radiusKm` of a point, nearest first (a search sweep
+ *  over the places people write on their profile: Villeurbanne, Écully...). */
+export function townsAround(centre: { lat: number; lon: number; country: string; label: string }, radiusKm: number, max = 4): string[] {
+  return PLACES
+    .filter((p) => (p.radiusKm ?? 0) === 0 && p.country === centre.country && p.name !== centre.label)
+    .map((p) => ({ name: p.name, km: distanceKm(centre, p) }))
+    .filter((t) => t.km > 2 && t.km <= radiusKm)
+    .sort((a, b) => a.km - b.km)
+    .slice(0, max)
+    .map((t) => t.name);
+}
