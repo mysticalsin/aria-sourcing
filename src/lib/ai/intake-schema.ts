@@ -34,6 +34,7 @@ const properties = {
   seniority: oneOf(SENIORITY_LEVELS),
   employmentType: oneOf(EMPLOYMENT_TYPES),
   locationType: oneOf(LOCATION_TYPES),
+  location: text,
   regions: texts,
   timezone: text,
   salaryMin: numberOrNull,

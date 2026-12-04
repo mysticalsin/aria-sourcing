@@ -5,6 +5,8 @@ import { roleProfile } from "./roles";
 import type { SourceResult } from "./sourcing/candidate-mappers";
 import { detectLanguage, outreachStrings, REPLY_LEXICON } from "./i18n";
 import { evaluateNeedReadiness } from "./needs/readiness";
+import { detectWorkMode } from "./needs/work-mode";
+import { resolvePlace } from "./geo/places";
 import type {
   Booking,
   Campaign,
@@ -311,13 +313,7 @@ export function parseMantuNeed(text: string): ParsedIntake {
         : /full[- ]time|permanent/i.test(typeRaw)
           ? "Full-time"
           : "Unspecified",
-    locationType: /remote/i.test(text)
-      ? "Remote"
-      : /hybrid/i.test(text)
-        ? "Hybrid"
-        : /on-?site|in office|in-person/i.test(text)
-          ? "On-site"
-          : "Unspecified",
+    locationType: detectWorkMode(text),
     regions,
     timezone: tz,
     salaryMin: null,
@@ -405,7 +401,7 @@ function normalizeParsedLocation(raw: string | undefined): string {
   const value = raw
     .replace(/\s+/g, " ")
     .replace(/^(?:our|the|a|an)\s+/i, "")
-    .replace(/\s+(?:with|must|who|that|to|for|joining|join|experience|team|department|office)\b.*$/i, "")
+    .replace(/\s+(?:with|must|who|that|to|for|joining|join|experience|team|department|office|avec|pour|qui|dans|au sein|en (?:cdi|cdd|freelance)|poste|t[ée]l[ée]travail|hybride)(?![\p{L}]).*$/iu, "")
     .replace(/^[\s:,-]+|[\s.,;:!?)\]]+$/g, "")
     .trim();
   if (!value || value.length > 80 || !/[a-z]/i.test(value)) return "";
@@ -418,19 +414,32 @@ function normalizeParsedLocation(raw: string | undefined): string {
 }
 
 function extractLocation(text: string): string {
-  const patterns = [
-    /\blocation\s*[:\-]\s*([A-Za-z][A-Za-z .,'/-]{1,80})/gi,
-    /\bbased\s+in\s+([A-Za-z][A-Za-z .,'/-]{1,80})/gi,
-    /\bteam\s+in\s+([A-Za-z][A-Za-z .,'/-]{1,80})/gi,
-    /\bin\s+([A-Z][A-Za-z.'/-]*(?:\s+[A-Z][A-Za-z.'/-]*){0,3}(?:,\s*[A-Z][A-Za-z .'-]*)?)/g,
+  // A labelled place ("Location: Lyon", "Localisation : Paris") is trusted as
+  // written; a place only mentioned in passing ("in London", "à Lyon") must be
+  // one the gazetteer knows, so "in Python" or "à Amaris" never become places.
+  const labelled = [
+    /\b(?:location|localisation|lieu(?:\s+de\s+travail)?|ville|lieu d'exercice)\s*[:\-–]\s*(\p{L}[\p{L} .,'/-]{1,80})/giu,
+    /\bbased\s+in\s+(\p{L}[\p{L} .,'/-]{1,80})/giu,
+    /\bbas[ée]e?s?\s+(?:[àa]|sur|en)\s+(\p{L}[\p{L} .,'/-]{1,80})/giu,
+    /\bteam\s+in\s+(\p{L}[\p{L} .,'/-]{1,80})/giu,
+  ];
+  const mentioned = [
+    /\bin\s+(\p{Lu}[\p{L}.'/-]*(?:\s+\p{Lu}[\p{L}.'/-]*){0,3}(?:,\s*\p{Lu}[\p{L} .'-]*)?)/gu,
+    /(?:^|\s)(?:[àa]|sur|en)\s+(\p{Lu}[\p{L}'-]*(?:[\s-]\p{Lu}[\p{L}'-]*){0,3})/gu,
   ];
 
-  for (const pattern of patterns) {
+  for (const pattern of labelled) {
     pattern.lastIndex = 0;
-    const matches = text.matchAll(pattern);
-    for (const match of matches) {
+    for (const match of text.matchAll(pattern)) {
       const location = normalizeParsedLocation(match[1]);
       if (location) return location;
+    }
+  }
+  for (const pattern of mentioned) {
+    pattern.lastIndex = 0;
+    for (const match of text.matchAll(pattern)) {
+      const location = normalizeParsedLocation(match[1]);
+      if (location && resolvePlace(location)) return location;
     }
   }
   return "";
@@ -492,11 +501,8 @@ export function parseEmailAndJD(input: { email: string; jd?: string }): ParsedIn
   else if (/\b(product manager|product owner|head of product)\b/i.test(text)) department = "Product";
   else if (/\b(designer|product design|ux|ui|design systems)\b/i.test(text)) department = "Design";
 
-  // Location type
-  let locationType: JobAnalysis["locationType"] = "Unspecified";
-  if (/fully remote|remote-first|100% remote|\bremote\b/i.test(text)) locationType = "Remote";
-  else if (/\bhybrid\b/i.test(text)) locationType = "Hybrid";
-  else if (/on-?site|in office|in-person/i.test(text)) locationType = "On-site";
+  // Location type (English or French: "hybride", "2 jours de télétravail")
+  const locationType: JobAnalysis["locationType"] = detectWorkMode(text);
 
   // Regions — include EMEA / major EU markets so Europe-focused JDs tag correctly.
   const regions: string[] = [];

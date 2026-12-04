@@ -16,6 +16,7 @@ import {
   URGENCY_LEVELS,
 } from "@/lib/types";
 import { evaluateNeedReadiness } from "@/lib/needs/readiness";
+import { workModeStatedIn } from "@/lib/needs/work-mode";
 import { buildClarificationEmail, parseEmailAndJD, type ParsedIntake } from "@/lib/mock-ai";
 import { resolveAiProvider } from "./provider";
 import { aiGenerate } from "./generate";
@@ -70,6 +71,7 @@ interface LiveIntakeFields {
   seniority?: Seniority;
   employmentType?: JobAnalysis["employmentType"];
   locationType?: JobAnalysis["locationType"];
+  location?: string;
   regions?: string[];
   timezone?: string;
   salaryMin?: number | null;
@@ -105,8 +107,9 @@ export function buildIntakeParsePrompt(text: string): string {
         title: "string",
         department: "string",
         seniority: "Junior | Mid | Senior | Staff | Principal | Lead | Director",
-    employmentType: "Full-time | Contract | Part-time",
-    locationType: "Remote | Hybrid | On-site",
+        employmentType: "Full-time | Contract | Part-time",
+        locationType: "Remote | Hybrid | On-site",
+        location: "the city or area where the person will work, exactly as the text writes it (e.g. Paris, Lyon, Île-de-France), \"\" when not stated",
         regions: ["string"],
         timezone: "string",
         salaryMin: "number|null",
@@ -160,6 +163,7 @@ export function parseIntakeJson(text: string): LiveIntakeFields | null {
     seniority: pickEnum(o.seniority, SENIORITY_LEVELS),
     employmentType: pickEnum(o.employmentType, EMPLOYMENT_TYPES),
     locationType: pickEnum(o.locationType, LOCATION_TYPES),
+    location: pickString(o.location),
     regions: pickStringArray(o.regions),
     timezone: pickString(o.timezone),
     salaryMin: pickNumberOrNull(o.salaryMin),
@@ -240,12 +244,9 @@ export function groundLiveIntakeFields(
       (fields.employmentType === "Full-time" && /\bfull[- ]time\b|\bpermanent\b/i.test(source)))
       ? fields.employmentType
       : undefined;
-  const locationType = fields.locationType &&
-    ((fields.locationType === "Remote" && /\bremote\b|work from home/i.test(source)) ||
-      (fields.locationType === "Hybrid" && /\bhybrid\b/i.test(source)) ||
-      (fields.locationType === "On-site" && /\bon-?site\b|in office|in-person/i.test(source)))
-      ? fields.locationType
-      : undefined;
+  const locationType = fields.locationType && workModeStatedIn(fields.locationType, source)
+    ? fields.locationType
+    : undefined;
   const companyStageTarget = fields.companyStageTarget?.filter((stage) => {
     if (stage === "Series C+") return /series\s*[c-z]/i.test(source);
     return claimAppearsInSource(stage, source);
@@ -261,6 +262,7 @@ export function groundLiveIntakeFields(
     seniority,
     employmentType,
     locationType,
+    location: supported(fields.location),
     regions: supportedList(fields.regions),
     timezone: supported(fields.timezone),
     salaryMin: numberAppearsInSource(fields.salaryMin, source) ? fields.salaryMin : undefined,
@@ -403,8 +405,17 @@ export async function parseIntakeLive(
     urgency: fields.urgency ?? mock.jobAnalysis.urgency,
     language: fields.language ?? mock.jobAnalysis.language,
   };
+  // The place and start date the text states: the model's reading when it is
+  // in the text, else the heuristic's. Without them sourcing searches nowhere
+  // in particular.
+  const location = fields.location ?? mock.jobAnalysis.location;
   const validationWarnings = deriveValidationWarnings(jobFields);
-  const jobAnalysis: JobAnalysis = { ...jobFields, validationWarnings };
+  const jobAnalysis: JobAnalysis = {
+    ...jobFields,
+    ...(location ? { location } : {}),
+    ...(mock.jobAnalysis.expectedStartDate !== undefined ? { expectedStartDate: mock.jobAnalysis.expectedStartDate } : {}),
+    validationWarnings,
+  };
 
   const senderName = fields.senderName ?? mock.sender.name;
   const senderEmail = fields.senderEmail ?? mock.sender.email;

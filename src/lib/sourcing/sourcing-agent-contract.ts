@@ -46,6 +46,8 @@ const JobAnalysisSchema = z
     employmentType: z.enum(EMPLOYMENT_TYPES),
     locationType: z.enum(LOCATION_TYPES),
     location: bounded(200).optional(),
+    searchRadiusKm: z.number().finite().nonnegative().max(2_000).nullable().optional(),
+    titleVariants: boundedArray(10, 120).optional(),
     regions: boundedArray(50, 200),
     timezone: bounded(100),
     salaryMin: z.number().finite().nonnegative().nullable(),

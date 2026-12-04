@@ -183,6 +183,13 @@ export interface JobAnalysis {
   locationType: LocationType;
   /** Concrete place parsed from the brief, e.g. "London". Empty/absent when unknown. */
   location?: string;
+  /** How far around `location` sourcing searches, in km. 0 = the whole
+   *  country; absent/null = by work mode (src/lib/geo/target.ts). */
+  searchRadiusKm?: number | null;
+  /** Other job titles for the same role that a person approved (e.g.
+   *  "Ingénieur Data" for "Data Engineer"). Sourcing searches them too and the
+   *  query policy treats them as the role. */
+  titleVariants?: string[];
   regions: string[];
   timezone: string;
   salaryMin: number | null;
