@@ -24,6 +24,9 @@ export type SourceStep = Omit<SourceChoice, "source"> & {
   found: number; added: number; duplicates: number; excluded: number;
   /** Why profiles were left out, grouped (no names: those people were not kept). */
   exclusions?: { reason: string; count: number }[];
+  /** The people left out, with their profile link: kept on the campaign's
+   *  latest run only (forgotten when the next run starts). */
+  excludedProfiles?: { name: string; url: string; reason: string }[];
   error?: string;
   // Server-owned provider binding; never accepted in a browser request.
   providerRunId?: string; externalRunId?: string; datasetId?: string;
@@ -81,7 +84,17 @@ export function jobStatus(steps: SourceStep[]): CampaignSourcingJob["status"] {
 export function publicSourcingJob(job: CampaignSourcingJob, actorId: string, administrator = false) {
   return { id: job.id, campaignId: job.campaign_id, status: job.status,
     createdAt: job.created_at, canAdvance: job.actor_id === actorId, canClose: administrator || job.actor_id === actorId,
-    steps: job.steps.map(({ source, query, limit, status, found, added, duplicates, excluded, exclusions, error }) =>
-      ({ source, query, limit, status, found, added, duplicates, excluded, exclusions: exclusions ?? [], error })) };
+    steps: job.steps.map(({ source, query, limit, status, found, added, duplicates, excluded, exclusions, excludedProfiles, error }) =>
+      ({ source, query, limit, status, found, added, duplicates, excluded, exclusions: exclusions ?? [], excludedProfiles: excludedProfiles ?? [], error })) };
 }
 export type PublicSourcingJob = ReturnType<typeof publicSourcingJob>;
+
+const PROFILE_LINK = /^https:\/\/(?:www\.linkedin\.com\/in\/|github\.com\/|stackoverflow\.com\/users\/)/;
+
+/** The left-out people worth showing: a safe profile link, no duplicates. */
+export function excludedProfilesOf(skipped: { name: string; reason: string; url?: string }[], max = 150): { name: string; url: string; reason: string }[] {
+  return skipped
+    .filter((x): x is { name: string; reason: string; url: string } => Boolean(x.url && PROFILE_LINK.test(x.url)) && !x.reason.startsWith("Duplicate"))
+    .slice(0, max)
+    .map(({ name, url, reason }) => ({ name: name.slice(0, 120), url: url.slice(0, 300), reason: reason.slice(0, 200) }));
+}

@@ -14,7 +14,7 @@ import { computeCampaignMetrics, firstInterviewElapsedHours, realFunnelFacts } f
 import { clearDiscoveryCriteria, clearWebSearchDiscovery } from "./provider-egress";
 import type { ProviderClearance } from "./provider-transport";
 import type { GithubUser } from "./github-identity";
-import { campaignSourcingBasis, jobStatus, summarizeExclusions, type CampaignSourcingJob, type SourceChoice, type SourceStep } from "./unified-contract";
+import { campaignSourcingBasis, excludedProfilesOf, jobStatus, summarizeExclusions, type CampaignSourcingJob, type SourceChoice, type SourceStep } from "./unified-contract";
 
 export interface SourcingWorkspace { state: WorkspaceState; updatedAt: string }
 export interface UnifiedRunRepository {
@@ -85,6 +85,7 @@ export async function advanceUnifiedRun(job: CampaignSourcingJob, repo: UnifiedR
         step.duplicates = mapped.skipped.filter((s) => s.reason.startsWith("Duplicate")).length;
         step.excluded = mapped.skipped.length - step.duplicates;
         step.exclusions = summarizeExclusions(mapped.skipped.filter((x) => !x.reason.startsWith("Duplicate")));
+        step.excludedProfiles = excludedProfilesOf(mapped.skipped);
         next = addResults(ws.state, campaign, mapped);
       }
       const result = await repo.finish(job, token, steps, ws, next);
@@ -194,7 +195,7 @@ export async function advanceUnifiedRun(job: CampaignSourcingJob, repo: UnifiedR
       const toVerify = (c: { recentActivity: string }) => Number(c.recentActivity.startsWith("Role to verify"));
       const ranked = [...mapped.accepted].sort((a, b) => toVerify(a) - toVerify(b) || compareForOutreach(a, b));
       mapped.accepted = ranked.slice(0, step.limit);
-      for (const extra of ranked.slice(step.limit)) mapped.skipped.push({ name: extra.name, reason: "Beyond the requested number of profiles" });
+      for (const extra of ranked.slice(step.limit)) mapped.skipped.push({ name: extra.name, reason: "Beyond the requested number of profiles", url: extra.linkedinUrl });
       return mapped;
     });
     await repo.settle(step.providerRunId, true);

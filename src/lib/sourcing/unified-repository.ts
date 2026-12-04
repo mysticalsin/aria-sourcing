@@ -101,3 +101,17 @@ export async function startUnifiedJob(input: {
   if (active.error || !active.data) throw new Error("Sourcing run could not be recovered.");
   return active.data as CampaignSourcingJob;
 }
+
+/** The people left out are shown for the campaign's latest run only: when a
+ *  new run starts, earlier runs forget their names and links. */
+export async function forgetExcludedProfiles(workspaceId: string, campaignId: string, keepJobId: string): Promise<void> {
+  const service = getServiceSupabase();
+  if (!service) return;
+  const { data } = await service.from("campaign_sourcing_jobs").select("id, steps").eq("workspace_id", workspaceId)
+    .eq("campaign_id", campaignId).neq("id", keepJobId).neq("status", "active");
+  for (const job of (data ?? []) as { id: string; steps: SourceStep[] }[]) {
+    if (!job.steps.some((s) => s.excludedProfiles?.length)) continue;
+    const steps = job.steps.map(({ excludedProfiles: _gone, ...rest }) => rest);
+    await service.from("campaign_sourcing_jobs").update({ steps }).eq("workspace_id", workspaceId).eq("id", job.id);
+  }
+}

@@ -12,7 +12,9 @@ import { genId, initialsFrom } from "@/lib/utils";
 
 export interface SourceResult {
   accepted: Candidate[];
-  skipped: { name: string; reason: string }[];
+  /** `url`: the profile link of a person left out (shown on the latest run
+   *  only, so a recruiter can spot a wrong exclusion). */
+  skipped: { name: string; reason: string; url?: string }[];
 }
 
 export type CandidateMappingCampaign = Pick<
@@ -30,7 +32,7 @@ export type CandidateMappingCampaign = Pick<
 export function keepInSearchArea<T>(
   items: T[],
   campaign: CandidateMappingCampaign,
-  profile: (item: T) => { name: string; location?: string; countryHint?: string | null },
+  profile: (item: T) => { name: string; location?: string; countryHint?: string | null; url?: string },
 ): { kept: T[]; skipped: SourceResult["skipped"] } {
   const target = geoTargetForJob(campaign.jobAnalysis);
   if (!target) return { kept: items, skipped: [] };
@@ -39,7 +41,7 @@ export function keepInSearchArea<T>(
   for (const item of items) {
     const p = profile(item);
     const verdict = locationVerdict(p, target);
-    if (verdict.status === "mismatch") skipped.push({ name: p.name, reason: verdict.reason });
+    if (verdict.status === "mismatch") skipped.push({ name: p.name, reason: verdict.reason, ...(p.url ? { url: p.url } : {}) });
     else kept.push(item);
   }
   return { kept, skipped };
@@ -59,7 +61,7 @@ export function mapGithubCandidates(
   const allSkills = [...jd.requiredSkills, ...jd.niceToHaveSkills];
   const area = options.checkArea === false
     ? { kept: users, skipped: [] }
-    : keepInSearchArea(users, campaign, (u) => ({ name: (u.name && u.name.trim()) || u.login, location: u.location ?? "" }));
+    : keepInSearchArea(users, campaign, (u) => ({ name: (u.name && u.name.trim()) || u.login, location: u.location ?? "", url: u.htmlUrl }));
   const raw: Candidate[] = area.kept.map((user) => {
     const name = (user.name && user.name.trim()) || user.login;
     const bio = (user.bio ?? "").trim();
@@ -126,7 +128,7 @@ export function mapWebSearchCandidates(
   const unconfirmed = new Map<WebLead, string>();
   const relevant = platform !== "LinkedIn" ? leads : leads.filter((lead) => {
     const verdict = linkedInLeadRelevance(lead, jd);
-    if (!verdict.ok) irrelevant.push({ name: lead.name, reason: verdict.reason });
+    if (!verdict.ok) irrelevant.push({ name: lead.name, reason: verdict.reason, url: lead.url });
     else if (verdict.unconfirmed) unconfirmed.set(lead, verdict.unconfirmed);
     return verdict.ok;
   });

@@ -148,3 +148,14 @@ test("place reading stays linear on hostile result text (no catastrophic backtra
   assert.equal(placeInText("Saint-Priest, Auvergne-Rhône-Alpes, France · 500 relations"), "Saint-Priest, Auvergne-Rhône-Alpes, France");
   assert.equal(placeInText("Boulogne-Billancourt, Île-de-France, France"), "Boulogne-Billancourt, Île-de-France, France");
 });
+
+test("left-out people keep a safe profile link, duplicates and unsafe links are not listed", async () => {
+  const { excludedProfilesOf } = await import("../src/lib/sourcing/unified-contract");
+  const list = excludedProfilesOf([
+    { name: "Ana", reason: "No headline to check against the role", url: "https://www.linkedin.com/in/ana-x" },
+    { name: "Ben", reason: "Duplicate LinkedIn", url: "https://www.linkedin.com/in/ben-x" },
+    { name: "Cal", reason: "Based in Berlin", url: "javascript:alert(1)" },
+    { name: "Dee", reason: "Not a LinkedIn profile URL" },
+  ]);
+  assert.deepEqual(list, [{ name: "Ana", url: "https://www.linkedin.com/in/ana-x", reason: "No headline to check against the role" }]);
+});

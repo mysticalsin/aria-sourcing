@@ -9,7 +9,7 @@ import { can } from "@/lib/rbac";
 import type { Role } from "@/lib/types";
 import { SourcePlanSchema, campaignSourcingBasis, orderedSteps, publicSourcingJob, jobStatus, type CampaignSourcingJob } from "@/lib/sourcing/unified-contract";
 import { advanceUnifiedRun, reviewedCampaign } from "@/lib/sourcing/unified-run";
-import { loadUnifiedJob, startUnifiedJob, unifiedRepository } from "@/lib/sourcing/unified-repository";
+import { forgetExcludedProfiles, loadUnifiedJob, startUnifiedJob, unifiedRepository } from "@/lib/sourcing/unified-repository";
 import { clearDiscoveryCriteria, clearWebSearchDiscovery } from "@/lib/sourcing/provider-egress";
 import { webSearchAnthropicConfig } from "@/lib/sourcing/claude-web-search";
 import { unifiedProviders } from "@/lib/sourcing/unified-providers";
@@ -78,6 +78,8 @@ export async function POST(req: NextRequest) {
       }
       const job = await startUnifiedJob({ ...auth, campaignId: input.campaignId, requestKey: input.requestKey,
         snapshot: campaignSourcingBasis(campaign), steps: orderedSteps(input.sources) });
+      // Housekeeping only: a failure here never blocks the launch.
+      try { await forgetExcludedProfiles(auth.workspaceId, input.campaignId, job.id); } catch { /* retried at the next launch */ }
       return json({ ok: true, run: publicSourcingJob(job, auth.actorId, auth.administrator) });
     }
     const job = await loadUnifiedJob(auth.workspaceId, input.runId);

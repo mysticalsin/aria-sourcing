@@ -187,6 +187,15 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
           <p className="mt-1 text-sm">{step.found} found · {step.added} added · {step.duplicates} duplicates · {step.excluded} excluded</p>
           {step.exclusions.length > 0 && <details className="mt-1 text-xs text-muted"><summary className="cursor-pointer">Why {step.excluded} {step.excluded === 1 ? "profile was" : "profiles were"} left out</summary>
             <ul className="mt-1 space-y-0.5">{step.exclusions.map((x) => <li key={x.reason}>{x.count} × {x.reason}</li>)}</ul>
+            {step.excludedProfiles.length > 0 && current?.id === runs[0]?.id && <div className="mt-2">
+              <p className="font-semibold">People left out on this run (shown until the next run)</p>
+              <ul className="mt-1 max-h-64 space-y-0.5 overflow-y-auto" data-excluded-profiles>
+                {step.excludedProfiles.map((x) => <li key={x.url}>
+                  <a className="underline" href={x.url} target="_blank" rel="noreferrer">{x.name || "Profile"}</a> · {x.reason}
+                </li>)}
+              </ul>
+              <p className="mt-1">Wrong exclusion? Add the person with &quot;Add candidate&quot; and their profile link.</p>
+            </div>}
           </details>}
           {step.error && <p className="mt-1 text-sm text-danger">{step.error}</p>}
         </div>)}
