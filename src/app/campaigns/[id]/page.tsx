@@ -42,6 +42,7 @@ import { SearchAreaFields } from "@/components/campaigns/search-area-fields";
 import { geoTargetForJob } from "@/lib/geo/target";
 import { BriefInsightsCard, useDismissedInsights } from "@/components/campaigns/brief-insights-card";
 import { briefInsights } from "@/lib/needs/brief-insights";
+import { deriveValidationWarnings } from "@/lib/ai/intake";
 import { CrossCampaignMatches } from "@/components/campaigns/cross-campaign-matches";
 import { CampaignAutopilotCard } from "@/components/agents/campaign-autopilot-card";
 import { CampaignOdooBar } from "@/components/odoo/campaign-odoo";
@@ -874,6 +875,10 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
   ];
 
   const jdInsights = briefInsights(jd).filter((i) => !dismissedInsights.has(i.id));
+  // The brief as it is now, not the list frozen when it was parsed (which
+  // kept "Title is missing" after the title was filled in), plus the notes
+  // kept from the brief reader at creation.
+  const liveWarnings = [...deriveValidationWarnings(jd), ...jd.validationWarnings.filter((w) => w.field === "Brief")];
   const jdItems: { label: string; value: React.ReactNode }[] = [
     { label: "Title", value: jd.title },
     { label: "Department", value: jd.department },
@@ -1135,11 +1140,11 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
                   </Badge>
                   <p className="text-sm text-ink-soft">{health.detail}</p>
                 </div>
-                {jd.validationWarnings.length === 0 ? (
+                {liveWarnings.length === 0 ? (
                   <p className="text-sm text-muted">No outstanding validation warnings on this role.</p>
                 ) : (
                   <ul className="space-y-2">
-                    {jd.validationWarnings.map((w, i) => (
+                    {liveWarnings.map((w, i) => (
                       <li key={`${w.field}-${i}`} className="rounded-2xl border border-line p-3">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-semibold uppercase tracking-wide text-muted">{w.field}</span>
@@ -1218,11 +1223,11 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
               <CardTitle className="mt-1">Validation</CardTitle>
             </CardHeader>
             <CardBody>
-              {jd.validationWarnings.length === 0 ? (
+              {liveWarnings.length === 0 ? (
                 <p className="text-sm text-muted">Clean parse. No assumptions flagged for review.</p>
               ) : (
                 <ul className="space-y-2">
-                  {jd.validationWarnings.map((w, i) => (
+                  {liveWarnings.map((w, i) => (
                     <li key={`${w.field}-${i}`} className="rounded-2xl border border-line p-3">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-semibold uppercase tracking-wide text-muted">{w.field}</span>

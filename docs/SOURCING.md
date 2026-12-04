@@ -222,6 +222,46 @@ the people looking for a job first, still write to the others".
 
 ---
 
+### Search area, search plan and free sources (2026-12-04)
+
+Owner: few LinkedIn candidates, not the best, and many in the wrong country
+or city. What changed:
+
+- **The workplace is kept.** With a cloud parser the brief analysis used to
+  drop `location`; it is now in the extraction schema (kept only when the
+  text states it). French work modes ("hybride", "2 jours de télétravail")
+  are read. Workplace, search radius and other titles are editable at
+  creation and on the campaign.
+- **Search area** (`src/lib/geo/`): an offline gazetteer (countries with
+  their LinkedIn subdomains, ~330 cities and regions with coordinates)
+  turns the brief into an area: within 40 km (on-site) or 50 km (hybrid,
+  unspecified) of the workplace, or the radius the campaign sets, or the
+  whole country; remote roles search the countries the brief names
+  (Europe/EMEA/Benelux expand). A LinkedIn, GitHub or Stack Overflow profile
+  whose stated place, or LinkedIn country page (`de.linkedin.com`), is
+  outside the area is skipped with the reason ("Based in Lyon, 392 km from
+  Paris (search area: 50 km)"); a profile showing no place is kept, its
+  location score neutral. Neighbouring countries near the area are not
+  refused on the country page alone (Geneva for Annecy). A profile added by
+  name is never refused for its place. The location score uses distances.
+- **Search plan** (`linkedin-search-plan.ts`): the searches are built on the
+  server: the reviewed query (a plain phrase, `"Title" skill place`, no
+  longer the LinkedIn Recruiter boolean), the title and approved title
+  variants with the place as LinkedIn members write it ("Paris",
+  "Île-de-France"), title + skills, and the two job-seeker searches. The
+  web search tool gets the searcher's approximate location (local results
+  first). Each run starts on other variants. Up to 50 profiles and 6-12
+  searches a run; skipped reasons are grouped on the run panel.
+- **Free sources**: Stack Overflow top answerers on the role's tags (public
+  Stack Exchange API, no key needed, up to 20 a run) and, on the campaign,
+  people from other campaigns who score 70+ on this brief (read-only: a
+  person exists once per workspace).
+- **Brief insights** (`src/lib/needs/brief-insights.ts`): questions, risks
+  and suggestions (missing or unknown place, contradictions, too many or too
+  few required skills, French/English titles, notice periods). A suggestion
+  is applied only by a click; approved title variants feed the search plan
+  and count as the role for the query policy.
+
 ## 3. Signal-aware scoring
 
 `src/lib/scoring.ts` is the deterministic scorer: one /100 composite of six
