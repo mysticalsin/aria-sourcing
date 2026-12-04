@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getServerSupabase, requireAdmin } from "@/lib/supabase/server";
 import { PUBLIC_DEMO_DRY_RUN_DETAIL, publicDemoSideEffectsDisabled } from "@/lib/server/demo-side-effects";
+import { oauthRedirectUri } from "@/lib/server/public-url";
 
 // Auth-gated, never cacheable — and without this, Next tries to prerender the
 // route at build time (calling requireAdmin() before it touches any request
@@ -16,7 +17,7 @@ export const dynamic = "force-dynamic";
  *
  * Required env:
  *   MICROSOFT_CLIENT_ID
- *   MICROSOFT_REDIRECT_URI (defaults to http://localhost:3000/auth/microsoft/callback)
+ *   MICROSOFT_REDIRECT_URI (defaults to {NEXT_PUBLIC_APP_URL}/auth/microsoft/callback)
  */
 export async function GET(req: NextRequest) {
   // Only an authenticated admin may initiate an OAuth seat connection.
@@ -38,7 +39,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ ok: false, status: "dry-run", error: PUBLIC_DEMO_DRY_RUN_DETAIL }, { status: 403 });
   }
 
-  const redirectUri = process.env.MICROSOFT_REDIRECT_URI ?? "http://localhost:3000/auth/microsoft/callback";
+  const redirectUri = oauthRedirectUri("microsoft");
 
   // CSRF: random nonce echoed in `state` and bound to an HttpOnly cookie, verified
   // in the callback. PKCE (S256): a high-entropy verifier kept server-side (cookie)

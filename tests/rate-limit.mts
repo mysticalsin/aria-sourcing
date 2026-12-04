@@ -8,7 +8,7 @@
    install a deterministic fake clock — no real sleeps, no flakiness.
    ========================================================================== */
 
-import { checkRateLimit, rateLimitKey, tooManyRequests } from "../src/lib/rate-limit";
+import { checkRateLimit, clientHop, rateLimitKey, tooManyRequests } from "../src/lib/rate-limit";
 
 let pass = 0,
   fail = 0;
@@ -85,6 +85,17 @@ try {
 
   const noIp = new Request("http://localhost/api/x");
   ok("key falls back to 'unknown' IP so unidentified callers share one bucket", rateLimitKey(noIp, "scope") === "scope:unknown:anon");
+
+  /* Behind two trusted proxies (CDN then platform ingress) the client is the
+     second entry from the right; still never the leftmost, client-supplied one. */
+  const threeHops = new Request("http://localhost/api/x", { headers: { "x-forwarded-for": "6.6.6.6, 7.7.7.7, 10.0.0.1" } });
+  const previousHops = process.env.TRUSTED_PROXY_HOPS;
+  process.env.TRUSTED_PROXY_HOPS = "2";
+  ok("TRUSTED_PROXY_HOPS=2 keys on the second hop from the right", rateLimitKey(threeHops, "scope") === "scope:7.7.7.7:anon");
+  process.env.TRUSTED_PROXY_HOPS = "junk";
+  ok("an invalid TRUSTED_PROXY_HOPS keeps the last hop", rateLimitKey(threeHops, "scope") === "scope:10.0.0.1:anon");
+  if (previousHops === undefined) delete process.env.TRUSTED_PROXY_HOPS; else process.env.TRUSTED_PROXY_HOPS = previousHops;
+  ok("fewer entries than hops falls back to the first entry", clientHop(["1.1.1.1"], 2) === "1.1.1.1");
 } finally {
   Date.now = realNow; // never leak the fake clock to other tests in the chain
 }

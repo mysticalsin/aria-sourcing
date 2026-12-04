@@ -3,6 +3,7 @@ import { getServerSupabase, getServiceSupabase, requireAdmin } from "@/lib/supab
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { encryptSecret, encryptionRequiredButMissing } from "@/lib/crypto-secrets";
 import { PUBLIC_DEMO_DRY_RUN_DETAIL, publicDemoSideEffectsDisabled } from "@/lib/server/demo-side-effects";
+import { oauthRedirectUri } from "@/lib/server/public-url";
 
 /**
  * Microsoft OAuth callback for Microsoft Graph seat connection.
@@ -74,7 +75,7 @@ export async function GET(req: NextRequest) {
     return redirectError(req, PUBLIC_DEMO_DRY_RUN_DETAIL);
   }
 
-  const redirectUri = process.env.MICROSOFT_REDIRECT_URI ?? "http://localhost:3000/auth/microsoft/callback";
+  const redirectUri = oauthRedirectUri("microsoft");
 
   // Exchange code for tokens (PKCE verifier proves possession; 10s timeout).
   let tokenRes: Response;

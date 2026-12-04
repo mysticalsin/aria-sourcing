@@ -6,7 +6,9 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export async function GET(req: Request) {
-  const limit = checkRateLimit(rateLimitKey(req, "ready"), { windowMs: 60_000, max: 20 });
+  // Platform probes (Docker HEALTHCHECK, Azure Container Apps liveness /
+  // readiness / startup, a load balancer) share one source address.
+  const limit = checkRateLimit(rateLimitKey(req, "ready"), { windowMs: 60_000, max: 120 });
   if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
   const result = await readCurrentReadiness();
   return NextResponse.json(result ?? { ok: false, status: "not_ready" }, {

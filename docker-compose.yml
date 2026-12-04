@@ -281,6 +281,10 @@ services:
       ARIA_APP_URL: http://app:3000
       AGENT_RUNNER_SECRET: *agent_runner_secret
       AGENT_TICK_SECONDS: "${AGENT_TICK_SECONDS:-60}"
+      # Optional: the clock of the scheduled outbound dispatch. Set the same
+      # CRON_SECRET for the app (.env.local) and here (.env); empty = off.
+      CRON_SECRET: "${CRON_SECRET:-}"
+      DISPATCH_EVERY_SECONDS: "${DISPATCH_EVERY_SECONDS:-300}"
     # The image's HEALTHCHECK probes the web server; this service has none.
     healthcheck:
       disable: true

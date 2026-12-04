@@ -72,11 +72,26 @@ const store: RateLimitStore =
 export function rateLimitKey(req: Request, scope: string, userId?: string | null): string {
   const realIp = req.headers.get("x-real-ip")?.trim();
   const forwarded = req.headers.get("x-forwarded-for");
-  const lastHop = forwarded
-    ? forwarded.split(",").map((s) => s.trim()).filter(Boolean).pop()
-    : "";
-  const ip = realIp || lastHop || "unknown";
+  const hops = forwarded ? forwarded.split(",").map((s) => s.trim()).filter(Boolean) : [];
+  const ip = realIp || clientHop(hops, trustedProxyHops()) || "unknown";
   return `${scope}:${ip}:${userId ?? "anon"}`;
+}
+
+/**
+ * How many trusted proxies append to `x-forwarded-for` in front of the app
+ * (TRUSTED_PROXY_HOPS, default 1: the gateway). Behind two (e.g. Azure Front
+ * Door then Container Apps ingress) the client is the second entry from the
+ * right; with the default every client would otherwise share the last
+ * proxy's address and one bucket.
+ */
+function trustedProxyHops(): number {
+  const n = Number(process.env.TRUSTED_PROXY_HOPS);
+  return Number.isInteger(n) && n >= 1 && n <= 5 ? n : 1;
+}
+
+/** The entry `hops` from the right; the leftmost entries are client-supplied. */
+export function clientHop(entries: string[], hops: number): string {
+  return entries.length >= hops ? entries[entries.length - hops]! : entries[0] ?? "";
 }
 
 /**
