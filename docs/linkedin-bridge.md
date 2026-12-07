@@ -82,6 +82,32 @@ unless `LINKEDIN_BRIDGE_ENABLED=true`. Owner requests, 2026-11-06, on
 - Endpoints, payloads and the relationship shape come from third-party
   captures of the web client (2026); verify on the first live run.
 
+## Add the profile you are looking at (v0.4, owner 2026-12-07)
+
+On a `linkedin.com/in/` page, the extension popup shows **This LinkedIn
+profile**: a campaign (the open ones; the active one first), a legal basis
+(legitimate interest or consent, recorded as the operator's choice) and
+**Add to ARIA**.
+
+- The click reads the page already open in that tab: it scrolls once so the
+  lazy sections are drawn, then takes the top card as drawn and the visible
+  text of the other sections (LinkedIn's `aria-hidden` spans), in order. No
+  request to LinkedIn; nothing runs without the click.
+- `POST /api/linkedin/bridge/clip` (pairing token, `requireBridgeExtension`,
+  20 a minute): `{action: "campaigns"}` lists the campaigns;
+  `{action: "add", campaignId, lawfulBasis, page: {url, name, title, lines}}`
+  adds the person. `src/lib/sourcing/profile-page.ts` reads the name,
+  headline, place and every job (title, employer, dates, length, place;
+  English and French pages, several jobs at one employer), the person's own
+  words about their years, and the brief's skills.
+- Added: scored on the brief, `provenance: "manual"`, the work history in
+  the drawer, `experienceShown` in the Experience fit. Already in the
+  campaign: completed from the page (a "Role to verify" profile becomes
+  checked). In another campaign: not added twice. A person with an erasure
+  record: refused (`candidate_erasure_tombstone_exists`).
+- After updating the extension: `chrome://extensions` -> reload arrow, then
+  reload the LinkedIn tab.
+
 ## Campaign autopilot (ADR 0002, proof of concept)
 
 Owner decision 2026-11-09: test whether an agent can contact candidates on

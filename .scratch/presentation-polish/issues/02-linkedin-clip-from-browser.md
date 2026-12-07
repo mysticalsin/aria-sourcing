@@ -1,5 +1,7 @@
 # Add the LinkedIn profile I am looking at to a campaign
-Status: needs-triage
+Status: resolved (2026-12-07, shift 477, commit ef609fd2: extension v0.4
+"Add to ARIA", POST /api/linkedin/bridge/clip, src/lib/sourcing/profile-page.ts;
+see docs/linkedin-bridge.md "Add the profile you are looking at")
 
 The owner finds the best candidates by browsing LinkedIn profile to profile.
 Proposal: a button in the ARIA Chrome extension popup, on a linkedin.com/in/

@@ -14,15 +14,19 @@ status: past-experience-sourcing-on-3010
   (`npm run typecheck && npm run typecheck:tests && npm test`, container
   `aria-gate:local`).
 - :3010 (`aria-odoo-e2e`) rebuilt from the shift-477 code, healthy.
-- :3010 workspace wiped again at the owner's request (backup
-  `backups/aria-3010-before-wipe-20261207-1118.dump`), then one campaign
-  `camp_1796638721042_ing-nieur-devops-senior-h-f` ("Ingénieur DevOps Senior
-  (H/F)", same brief as shift 476, title variants applied) and one run: 40
-  candidates (18 role shown, 22 to verify). The owner is NOT among them.
-- AI spend this month on :3010: $5.81 (ledger /app/config/ai-usage.json).
+- :3010 workspace wiped twice more at the owner's request (backups
+  `backups/aria-3010-before-wipe-20261207-1118.dump` and `-1141.dump`), then
+  campaign `camp_1796640133131_ing-nieur-devops-senior` ("Ingénieur DevOps
+  Senior", same brief as shift 476, title variants applied) and one run,
+  limit 100: 93 candidates (21 role shown, 72 to verify). **The owner is
+  first of 93** (linkedin.com/in/michaelbernard69, score 65, "10 ans en
+  tant qu'ingénieur DevOps" in his own words).
+- AI spend this month on :3010: $6.36 (ledger /app/config/ai-usage.json).
   Owner's $5 sourcing test: $4.54 used, closed. Owner's $3 allowance
-  (2026-12-07): $1.04 used by two runs ($0.51, $0.53); no further run
-  without him.
+  (2026-12-07): $1.59 used by three runs ($0.51, $0.53, $0.55); no further
+  run without him.
+- Owner's Chrome extension is paired with :3010 (admin@aria.local, v0.3.0,
+  last seen 2026-12-07 10:41). v0.4.0 needs a reload in chrome://extensions.
 - :3000 app and agents still stopped. Open Codex findings unchanged.
 
 ## Done this shift
@@ -58,6 +62,19 @@ status: past-experience-sourcing-on-3010
     for a rotating variant on small budgets.
   - Privacy fix: anonymization now clears `experience`, `experienceShown`,
     `education`, `languages` (they survived it before).
+- Owner: "build the extension button; and make the search find me by my
+  latest experiences, not my employer; one more run, wipe first". Done:
+  - Extension v0.4.0 "Add to ARIA" (issue 02 resolved): popup box on a
+    linkedin.com/in/ page (campaign, legal basis, button), reads the open
+    page (scroll once, top card + aria-hidden spans, no LinkedIn request),
+    `POST /api/linkedin/bridge/clip` (pairing token; campaigns / add),
+    `src/lib/sourcing/profile-page.ts` (lines -> name, headline, place, jobs
+    with dates incl. grouped jobs, own years; add / complete / elsewhere /
+    refused; erasure check). Checked in Chromium on a LinkedIn-like
+    fixture page; NOT yet on the real signed-in LinkedIn page.
+  - `seniorityQueries` ("10 ans" / "ans d'expérience" + title + place,
+    brief title's language), budget cap 12 -> 16.
+  - Third run: owner found, first of 93 ($0.55).
 - Second run: wipe (backup first), same brief through the intake UI, one
   run ($0.53, 9.2k output tokens): 110 found, 40 added, owner absent.
   "Scrum Master" read as a degree, fixed.
@@ -73,18 +90,21 @@ status: past-experience-sourcing-on-3010
 
 ## Blockers
 
-- The owner is not found without his employer's name: generic and
-  experience searches on the public engine never return his page (shift
-  476 runs 1-7, both shift-477 runs: 128 and 110 results).
+- None for the owner test: found without his employer's name on the third
+  run. Not proven which search returned him (not stored per profile).
 - Past experience is rarely in the search results: 4 of 40 kept texts hold
   a dated job list; most hold only "Experience: X · Education: Y ·
   Location: Z". Reading every profile's history needs the full page.
 
 ## Next steps
 
-1. Owner decision (the lever left to find a given person and read every
-   past job): "Add the LinkedIn profile I am looking at" from the
-   extension, issue 02. Both runs are done; $1.96 of his $3 unspent.
+1. Owner: reload the extension (chrome://extensions, v0.4.0), open a
+   LinkedIn profile, popup -> "Add to ARIA". First real-page check: the
+   candidate should show a Work history with titles and dates. If lines
+   are missing (LinkedIn markup changed), capture the popup's message and
+   the page's section layout; the reader falls back to the page text.
+2. Many "Role to verify" profiles (72/93 at limit 100): the extension is the
+   way to check them one by one; a lower limit keeps the confirmed ones.
 2. Owner decision: "Add the LinkedIn profile I am looking at" from the
    extension (`.scratch/presentation-polish/issues/02-linkedin-clip-from-browser.md`).
 3. Malt and other free sources (`issues/04`); before Azure scale-out

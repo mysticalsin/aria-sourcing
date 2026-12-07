@@ -349,6 +349,22 @@ it; `src/lib/sourcing/experience-evidence.ts` reads those quotes back.
   search engine rarely returns it; reading it for everyone needs the full
   profile (the person's own browser, issue 02). A "Scrum Master" job was
   read as a degree (fixed).
+- **Stated years** (owner: "find me by my latest experiences, not by my
+  employer"). His public page hides his job titles (signed-out view: Mantu,
+  places, Isitech, languages); his trade is public only in a post: "Après
+  plus de 10 ans en tant qu'ingénieur DevOps". Two fixed searches now read
+  what people write about their years, from the brief's minimum
+  (`seniorityQueries`): `"10 ans" "ingénieur DevOps" Lyon` and `"ans
+  d'expérience" "ingénieur DevOps" Lyon`; up to 16 searches a run.
+- **Third run** (data wiped, same brief, limit 100, $0.55): 123 found, 93
+  added (21 role shown, 72 to verify), 30 excluded. **The owner was found,
+  ranked first of 93** (score 65: his own words give "at least 10 years in
+  the role", Experience fit 94; place not shown, neutral). Most likely by
+  the new stated-years search: the two runs without it had the same "en
+  tant que" search and did not return his page (which search returned a
+  profile is not stored).
+- **Add to ARIA** (extension v0.4): reads the signed-in page, so every job
+  with its title and dates; see docs/linkedin-bridge.md.
 
 ## 3. Signal-aware scoring
 
