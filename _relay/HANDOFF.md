@@ -107,7 +107,8 @@ status: past-experience-sourcing-on-3010
 
 ## Next steps
 
-0. Owner: reload the extension (v0.5.1: reads 10 s apart, chained, about
+0. Owner: reload the extension (v0.5.2: reads queued for real (the run-id
+   bug), profile photos, live scan progress; v0.5.1: reads 10 s apart, chained, about
    15-20 s a profile; owner "a minute a candidate is far too long"), launch
    a scan on the campaign with
    "Then read each profile in full with my LinkedIn" ticked, keep Chrome

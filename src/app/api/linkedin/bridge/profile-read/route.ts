@@ -25,6 +25,8 @@ const ReadSchema = z.object({
     section: z.literal("experience").optional(),
     name: z.string().max(200).optional(),
     title: z.string().max(400).optional(),
+    /** The top card's photo (media.licdn.com only: candidatePhotoUrl). */
+    photo: z.string().max(2000).optional(),
     lines: z.array(z.string().max(2000)).max(MAX_PAGE_LINES),
   }).optional(),
   error: z.string().max(300).optional(),

@@ -113,6 +113,55 @@ test("each quote stays apart, a repeated quote counts once, and Claude is asked 
   });
 });
 
+test("the answer is streamed: searches and profiles seen are reported live, the message is rebuilt", async () => {
+  const sse = (events: object[]) => events.map((e) => `event: ${(e as { type: string }).type}\ndata: ${JSON.stringify(e)}\n\n`).join("");
+  const body = sse([
+    { type: "message_start", message: { id: "msg_1", type: "message", role: "assistant", content: [], usage: { input_tokens: 900, output_tokens: 1 } } },
+    { type: "content_block_start", index: 0, content_block: { type: "server_tool_use", id: "s1", name: "web_search", input: {} } },
+    { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: `{"query":"${skill}` } },
+    { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '"}' } },
+    { type: "content_block_stop", index: 0 },
+    { type: "content_block_start", index: 1, content_block: { type: "web_search_tool_result", tool_use_id: "s1", content: [
+      { type: "web_search_result", url: "https://fr.linkedin.com/in/ana-fixture", title: "Ana Fixture - Data Engineer - Acme | LinkedIn", encrypted_content: "e" },
+      { type: "web_search_result", url: "https://www.linkedin.com/in/bo-fixture", title: "Bo Fixture - Engineer | LinkedIn", encrypted_content: "e" },
+    ] } },
+    { type: "content_block_stop", index: 1 },
+    { type: "content_block_start", index: 2, content_block: { type: "text", text: "", citations: null } },
+    { type: "content_block_delta", index: 2, delta: { type: "citations_delta", citation: { type: "web_search_result_location", url: "https://www.linkedin.com/in/bo-fixture", cited_text: `Bo builds ${skill}`, encrypted_index: "i" } } },
+    { type: "content_block_delta", index: 2, delta: { type: "text_delta", text: "Bo matches." } },
+    { type: "content_block_stop", index: 2 },
+    { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 40, server_tool_use: { web_search_requests: 1 } } },
+    { type: "message_stop" },
+  ]);
+  // Split mid-event, as a network would.
+  const chunks = [body.slice(0, 137), body.slice(137, 400), body.slice(400)].map((c) => new TextEncoder().encode(c));
+  const stream = new ReadableStream({ start(controller) { for (const c of chunks) controller.enqueue(c); controller.close(); } });
+  const progress: string[] = [];
+  await withFetch([new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } })], async (calls) => {
+    const outcome = await searchLinkedInWithClaude(clearance(), "key", { query: skill, limit: 2, role: skill, location: "Paris", model: "claude-sonnet-5-5",
+      queryAllowed: allowed, onProgress: (p) => progress.push(`${p.searches}/${p.planned}:${p.seen}`) });
+    assert.ok(outcome.ok);
+    assert.deepEqual(outcome.hits.map((h) => h.url), ["https://www.linkedin.com/in/bo-fixture", "https://www.linkedin.com/in/ana-fixture"]);
+    assert.equal(outcome.hits[0]!.snippet, `Bo builds ${skill}`);
+    assert.equal(outcome.hits[1]!.countryHint, "FR");
+    assert.equal(outcome.usage.input_tokens, 900);
+    assert.equal(outcome.usage.output_tokens, 40);
+    assert.equal(outcome.searches, 1);
+    assert.deepEqual(progress.map((p) => p.split(":")[1]), ["0", "0", "2"]);
+    assert.match(progress[1]!, /^1\//);
+    assert.equal(JSON.parse(String(calls[0]!.init.body)).stream, true);
+  });
+});
+
+test("a stream that breaks is reported as unavailable, never retried", async () => {
+  const body = `event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":10}}}\n\nevent: error\ndata: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}\n\n`;
+  await withFetch([new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } })], async (calls) => {
+    const outcome = await searchLinkedInWithClaude(clearance(), "key", { query: skill, limit: 2, role: skill, location: "Paris", model: "claude-sonnet-5-5", queryAllowed: allowed });
+    assert.equal(outcome.ok, false);
+    assert.equal(calls.length, 1);
+  });
+});
+
 test("job-seeker searches are requested and people looking for a job rank first", async () => {
   const done = reply({ stop_reason: "end_turn", usage: { input_tokens: 100, output_tokens: 10 }, content: [
     { type: "server_tool_use", id: "s1", name: "web_search", input: { query: skill } },

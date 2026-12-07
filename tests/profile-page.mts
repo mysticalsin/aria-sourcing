@@ -222,3 +222,12 @@ test("a full work history read in the browser is marked complete, so the score u
   assert.equal(added.matchBreakdown.find((b) => b.key === "role")!.score, 95);
   assert.ok(added.matchScore >= 80, `score ${added.matchScore}`);
 });
+
+test("the profile photo is kept when LinkedIn's image server serves it, dropped otherwise", () => {
+  const { state, campaignId } = devopsState();
+  const photo = "https://media.licdn.com/dms/image/v2/D4E03AQ/profile-displayphoto-shrink_400_400/0/1?e=1&v=beta&t=x";
+  const added = clipProfileIntoState(state, { campaignId, page: { ...page, photo }, lawfulBasis: "consent", now: NOW }).state!.candidates[0]!;
+  assert.equal(added.avatarUrl, photo);
+  const other = clipProfileIntoState(devopsState().state, { campaignId, page: { ...page, photo: "https://evil.test/x.jpg" }, lawfulBasis: "consent", now: NOW }).state!.candidates[0]!;
+  assert.equal(other.avatarUrl, undefined);
+});

@@ -158,6 +158,12 @@ reads on first look, on click, daily for pending invitations).
   · n/N", and says when the extension is offline or LinkedIn signed out.
 - Each read is a profile view from the user's account: the candidate may
   see it, and LinkedIn watches volumes. Fixed pace, no random delays.
+- The first live scan queued nothing: candidates carry the run's id
+  (`sourceRunId = job.id`), the queue looked for the provider run id.
+  Fixed (v0.5.2 / `readsForScan(..., [job.id, providerRunId])`).
+- The read also keeps the profile photo when LinkedIn's image server
+  (media.licdn.com, `profile-displayphoto`) serves it (`candidatePhotoUrl`);
+  it is a signed URL that expires, the app then shows the initials.
 
 ## Campaign autopilot (ADR 0002, proof of concept)
 

@@ -29,7 +29,8 @@ export interface UnifiedRunRepository {
 export interface UnifiedProviders {
   github(clearance: ProviderClearance, query: string, count: number, signal: AbortSignal): Promise<GithubUser[]>;
   /** Claude web search over public LinkedIn profiles; resolves the key and records spend. */
-  webSearch(clearance: ProviderClearance, query: string, count: number, campaign: Campaign, signal: AbortSignal, offset?: number): Promise<{ ok: true; hits: SearchHit[] } | { ok: false; error: string }>;
+  webSearch(clearance: ProviderClearance, query: string, count: number, campaign: Campaign, signal: AbortSignal, offset?: number,
+    onProgress?: (progress: { searches: number; planned: number; seen: number }) => void): Promise<{ ok: true; hits: SearchHit[] } | { ok: false; error: string }>;
   /** Stack Overflow top answerers on the query's tags (public API). */
   stackOverflow?(clearance: ProviderClearance, query: string, count: number, signal: AbortSignal): Promise<WebLead[]>;
 }
@@ -169,15 +170,28 @@ export async function advanceUnifiedRun(job: CampaignSourcingJob, repo: UnifiedR
     } catch {
       step.status = "failed"; step.error = "The workspace daily sourcing quota is reached or unavailable."; await finish(); return;
     }
+    // Live progress (owner 2026-12-07: "0 profiles" for minutes): saved on
+    // the step as the streamed answer comes in, at most every 2 s, each
+    // save after the previous one, all done before the results are saved.
+    step.progress = { searches: 0, planned: 0, seen: 0, startedAt: new Date().toISOString() };
     await repo.bind(job, token, steps);
+    let saving: Promise<void> = Promise.resolve();
+    let savedAt = 0;
+    const onProgress = (p: { searches: number; planned: number; seen: number }) => {
+      step.progress = { ...step.progress!, ...p };
+      if (Date.now() - savedAt < 2_000) return;
+      savedAt = Date.now();
+      saving = saving.then(() => repo.bind(job, token, steps)).catch(() => undefined);
+    };
     let outcome: Awaited<ReturnType<UnifiedProviders["webSearch"]>>;
     try {
       const latest = await repo.readWorkspace();
       outcome = await providers.webSearch(clearance.clearance, step.query, step.limit, currentCampaign(latest, job), AbortSignal.timeout(180_000),
-        previousWebSearchRuns(latest.state.candidates, job.campaign_id));
+        previousWebSearchRuns(latest.state.candidates, job.campaign_id), onProgress);
     } catch {
       outcome = { ok: false, error: "Web search failed. Check the Anthropic key in Settings and start a new run." };
     }
+    await saving;
     if (!outcome.ok) {
       step.status = "failed"; step.error = outcome.error;
       await finish(); await repo.settle(step.providerRunId, false); return;

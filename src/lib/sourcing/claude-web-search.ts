@@ -62,7 +62,13 @@ export interface WebSearchRequest {
   /** The sourcing policy, applied to every query Claude actually ran. */
   queryAllowed: (query: string) => boolean;
   signal?: AbortSignal;
+  /** Called as searches run and profiles come back (the answer is streamed). */
+  onProgress?: (progress: WebSearchProgress) => void;
 }
+
+/** How far a search turn is: searches made of those planned, LinkedIn
+ *  profiles seen in their results so far. */
+export interface WebSearchProgress { searches: number; planned: number; seen: number }
 
 export type WebSearchOutcome =
   | { ok: true; hits: SearchHit[]; searches: number; rejectedSearches: number; usage: AnthropicUsage }
@@ -100,6 +106,84 @@ const CITED_TEXT_MAX = 1500;
 
 type Block = Record<string, unknown>;
 const isRecord = (v: unknown): v is Block => typeof v === "object" && v !== null && !Array.isArray(v);
+
+class StreamError extends Error {}
+
+/**
+ * A streamed Messages answer (server-sent events) rebuilt into the message
+ * it describes: content blocks, stop reason, usage. `onBlock` sees each
+ * block as it starts (a search, its results), so the run can show progress
+ * while Claude searches (owner 2026-12-07: "0 profiles" for minutes). A
+ * JSON body (an error, a test's mock) is read as JSON.
+ */
+export async function readAnswer(response: Response, onBlock: (block: Block) => void = () => {}): Promise<unknown> {
+  if (!(response.headers.get("content-type") ?? "").includes("text/event-stream") || !response.body) {
+    return response.json().catch(() => null);
+  }
+  const content: Block[] = [];
+  const inputs = new Map<number, string>();
+  let message: Block = {};
+  let usage: Block = {};
+  let stop: unknown = null;
+  const handle = (data: string) => {
+    let event: unknown;
+    try { event = JSON.parse(data); } catch { return; }
+    if (!isRecord(event)) return;
+    const index = typeof event.index === "number" ? event.index : -1;
+    switch (event.type) {
+      case "message_start":
+        if (isRecord(event.message)) {
+          message = event.message;
+          if (isRecord(event.message.usage)) usage = { ...event.message.usage };
+        }
+        break;
+      case "content_block_start":
+        if (index >= 0 && isRecord(event.content_block)) {
+          content[index] = { ...event.content_block };
+          onBlock(content[index]!);
+        }
+        break;
+      case "content_block_delta": {
+        const block = content[index];
+        const delta = event.delta;
+        if (!block || !isRecord(delta)) break;
+        if (delta.type === "text_delta" && typeof delta.text === "string") block.text = String(block.text ?? "") + delta.text;
+        else if (delta.type === "input_json_delta" && typeof delta.partial_json === "string") inputs.set(index, (inputs.get(index) ?? "") + delta.partial_json);
+        else if (delta.type === "citations_delta" && isRecord(delta.citation)) block.citations = [...(Array.isArray(block.citations) ? block.citations : []), delta.citation];
+        else if (delta.type === "thinking_delta" && typeof delta.thinking === "string") block.thinking = String(block.thinking ?? "") + delta.thinking;
+        else if (delta.type === "signature_delta" && typeof delta.signature === "string") block.signature = delta.signature;
+        break;
+      }
+      case "content_block_stop":
+        if (content[index] && inputs.has(index)) {
+          try { content[index]!.input = JSON.parse(inputs.get(index) || "{}"); } catch { content[index]!.input = {}; }
+        }
+        break;
+      case "message_delta":
+        if (isRecord(event.delta) && event.delta.stop_reason !== undefined) stop = event.delta.stop_reason;
+        if (isRecord(event.usage)) usage = { ...usage, ...event.usage };
+        break;
+      case "error":
+        throw new StreamError(isRecord(event.error) && typeof event.error.type === "string" ? event.error.type : "stream error");
+    }
+  };
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    buffer += decoder.decode(value, { stream: !done }).replace(/\r\n/g, "\n");
+    let cut;
+    while ((cut = buffer.indexOf("\n\n")) >= 0) {
+      const raw = buffer.slice(0, cut);
+      buffer = buffer.slice(cut + 2);
+      const data = raw.split("\n").filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n");
+      if (data) handle(data);
+    }
+    if (done) break;
+  }
+  return { ...message, content: content.filter(Boolean), stop_reason: stop, usage };
+}
 const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
 
 function addUsage(total: AnthropicUsage, raw: unknown): void {
@@ -132,13 +216,31 @@ export async function searchLinkedInWithClaude(clearance: ProviderClearance, key
   const matched = new Map<string, Set<string>>();
   const cited = new Map<string, string>();
   let rejectedSearches = 0, searchErrors = 0, okSearches = 0;
+  // Live progress: searches started, LinkedIn profiles seen in their results.
+  const planned = searches.length + seekerSearches.length;
+  const seen = new Set<string>();
+  let started = 0;
+  const report = () => request.onProgress?.({ searches: started, planned, seen: seen.size });
+  const onBlock = (block: Block) => {
+    if (block.type === "server_tool_use" && block.name === "web_search") {
+      started += 1;
+      report();
+    } else if (block.type === "web_search_tool_result" && Array.isArray(block.content)) {
+      for (const result of block.content.filter(isRecord)) {
+        const url = typeof result.url === "string" ? canonicalLinkedInProfileUrl(result.url) : null;
+        if (url) seen.add(url);
+      }
+      report();
+    }
+  };
+  report();
 
   for (let round = 0; round < MAX_REQUESTS; round++) {
     let response: Response;
     try {
       response = await sourcingFetch(clearance, ENDPOINT, { method: "POST", headers: anthropicHeaders(key), signal: request.signal,
         body: JSON.stringify({
-          model: request.model, max_tokens: 16000, system: SYSTEM, messages,
+          model: request.model, max_tokens: 16000, system: SYSTEM, messages, stream: true,
           tools: [{ type: "web_search_20250305", name: "web_search", max_uses: maxUses, allowed_domains: ["linkedin.com/in"],
             ...(userLocation ? { user_location: { type: "approximate", ...userLocation } } : {}) }],
           // "low" wrote lines for about a fifth of 128 results (shift 477,
@@ -149,7 +251,13 @@ export async function searchLinkedInWithClaude(clearance: ProviderClearance, key
     } catch {
       return { ok: false, reason: "unavailable", status: 0, usage };
     }
-    const json: unknown = await response.json().catch(() => null);
+    let json: unknown;
+    try {
+      json = response.ok ? await readAnswer(response, onBlock) : await response.json().catch(() => null);
+    } catch {
+      // The stream broke (overloaded, cut): what was paid stays unknown; no retry.
+      return { ok: false, reason: "unavailable", status: response.status, usage };
+    }
     // A searcher location the search provider does not support is refused
     // before any search runs: ask again without it, once.
     if (response.status === 400 && userLocation && round === 0) {

@@ -20,7 +20,7 @@ export async function queueScanReads(job: CampaignSourcingJob): Promise<void> {
   for (const step of steps) {
     await queueProfileReads(svc, {
       workspaceId: job.workspace_id, userId: job.actor_id, campaignId: job.campaign_id,
-      reads: readsForScan(state.candidates ?? [], job.campaign_id, step.providerRunId!),
+      reads: readsForScan(state.candidates ?? [], job.campaign_id, [job.id, step.providerRunId!]),
     });
   }
 }

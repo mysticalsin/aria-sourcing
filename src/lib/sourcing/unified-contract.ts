@@ -35,6 +35,9 @@ export type SourceStep = Omit<SourceChoice, "source"> & {
   toVerify?: number;
   /** Known profiles found again and completed (place, title...). */
   refreshed?: number;
+  /** While a web search runs: searches made of those planned, LinkedIn
+   *  profiles seen so far, when it started (the panel shows it live). */
+  progress?: { searches: number; planned: number; seen: number; startedAt: string };
   error?: string;
   // Server-owned provider binding; never accepted in a browser request.
   providerRunId?: string; externalRunId?: string; datasetId?: string;
@@ -95,8 +98,8 @@ export function jobStatus(steps: SourceStep[]): CampaignSourcingJob["status"] {
 export function publicSourcingJob(job: CampaignSourcingJob, actorId: string, administrator = false) {
   return { id: job.id, campaignId: job.campaign_id, status: job.status,
     createdAt: job.created_at, canAdvance: job.actor_id === actorId, canClose: administrator || job.actor_id === actorId,
-    steps: job.steps.map(({ source, query, limit, status, found, added, duplicates, excluded, exclusions, excludedProfiles, toVerify, refreshed, error }) =>
-      ({ source, query, limit, status, found, added, duplicates, excluded, exclusions: exclusions ?? [], excludedProfiles: excludedProfiles ?? [], toVerify: toVerify ?? 0, refreshed: refreshed ?? 0, error })) };
+    steps: job.steps.map(({ source, query, limit, status, found, added, duplicates, excluded, exclusions, excludedProfiles, toVerify, refreshed, progress, error }) =>
+      ({ source, query, limit, status, found, added, duplicates, excluded, exclusions: exclusions ?? [], excludedProfiles: excludedProfiles ?? [], toVerify: toVerify ?? 0, refreshed: refreshed ?? 0, progress: progress ?? null, error })) };
 }
 export type PublicSourcingJob = ReturnType<typeof publicSourcingJob>;
 

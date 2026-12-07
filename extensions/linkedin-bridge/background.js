@@ -283,6 +283,7 @@ async function addOpenProfile(tabId, campaignId, lawfulBasis) {
       ...(page.section === "experience" ? { section: "experience" } : {}),
       name: String(page.name || "").slice(0, 200),
       title: String(page.title || "").slice(0, 400),
+      ...(typeof page.photo === "string" ? { photo: page.photo.slice(0, 2000) } : {}),
       lines: cleanLines(page.lines),
     },
   });
@@ -365,6 +366,7 @@ async function readProfileInBackground(read) {
         ...(page.section === "experience" ? { section: "experience" } : {}),
         name: String(page.name || "").slice(0, 200),
         title: String(page.title || "").slice(0, 400),
+        ...(typeof page.photo === "string" ? { photo: page.photo.slice(0, 2000) } : {}),
         lines: cleanLines(page.lines),
       },
     };

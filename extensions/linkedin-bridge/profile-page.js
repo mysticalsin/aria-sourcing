@@ -98,12 +98,20 @@ export async function readOpenProfilePage(scroll = true) {
     structured.push(anchor ? NAMES[anchor.id] : "Other section", ...cardLines(section));
   }
   const lines = named > 0 ? structured : textOf(main).split("\n");
+  // The profile photo of the top card (not the banner behind it): LinkedIn
+  // serves it from media.licdn.com under ".../profile-displayphoto...".
+  const name = heading ? (heading.innerText || heading.textContent || "").trim() : "";
+  const photo = Array.from((top || main).querySelectorAll("img"))
+    .map((img) => ({ src: img.currentSrc || img.src || "", alt: img.alt || "" }))
+    .find((img) => /^https:\/\/media\.licdn\.com\//.test(img.src) && !/displaybackgroundimage|company-logo|school-logo/i.test(img.src)
+      && (/profile-displayphoto/i.test(img.src) || (name && img.alt.includes(name))));
   return {
     url: location.href,
     // "Show all experiences" opens /in/<id>/details/experience/: every job.
     section: /\/details\/experience\/?/.test(location.pathname) ? "experience" : undefined,
     title: document.title,
-    name: heading ? (heading.innerText || heading.textContent || "").trim() : "",
+    name,
+    ...(photo ? { photo: photo.src.slice(0, 2000) } : {}),
     lines: lines.map((line) => String(line).replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 3000),
   };
 }

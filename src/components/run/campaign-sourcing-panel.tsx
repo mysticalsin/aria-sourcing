@@ -129,6 +129,26 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
     return () => clearTimeout(timer);
   }, [current, enabled, busy, mutate, paused, retryWorkspace]);
 
+  // While an advance call runs (a web search takes minutes), read the saved
+  // run every 3 s so the step's live progress shows (owner 2026-12-07).
+  const currentId = current?.id;
+  const currentActive = current?.status === "active";
+  React.useEffect(() => {
+    if (!busy || !currentId || !currentActive) return;
+    const timer = setInterval(async () => {
+      try {
+        const response = await fetch(`/api/source/campaign?campaignId=${encodeURIComponent(campaignId)}`, { cache: "no-store" });
+        const body = await response.json();
+        if (!response.ok || !body.ok || !Array.isArray(body.runs) || !liveRef.current) return;
+        const fresh = (body.runs as PublicSourcingJob[]).find((r) => r.id === currentId);
+        if (fresh && fresh.status === "active") setRuns((prev) => prev.map((r) => (r.id === fresh.id ? fresh : r)));
+      } catch {
+        // the advance call itself reports errors
+      }
+    }, 3_000);
+    return () => clearInterval(timer);
+  }, [busy, currentId, currentActive, campaignId]);
+
   async function start() {
     if (inFlight.current || !enabled) return;
     inFlight.current = true; setBusy(true); setError("");

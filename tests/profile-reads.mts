@@ -13,22 +13,24 @@ import type { Candidate } from "../src/lib/types";
 const seed = buildSeedState();
 const base = seed.candidates[0]!;
 const lead = (id: string, over: Partial<Candidate> = {}): Candidate => ({
-  ...base, id, campaignId: "camp-1", sourcePlatform: "LinkedIn", sourceRunId: "run-1", linkedinUrl: `https://www.linkedin.com/in/${id}-x`,
+  ...base, id, campaignId: "camp-1", sourcePlatform: "LinkedIn", sourceRunId: "job-1", linkedinUrl: `https://www.linkedin.com/in/${id}-x`,
   matchScore: 50, complianceFlags: { ...base.complianceFlags, anonymized: false }, ...over,
 });
 
 test("a scan queues its own LinkedIn profiles, best first; nothing else", () => {
   const candidates = [
     lead("low", { matchScore: 40 }), lead("high", { matchScore: 80 }),
-    lead("other-run", { sourceRunId: "run-0" }), lead("other-campaign", { campaignId: "camp-2" }),
+    lead("other-run", { sourceRunId: "job-0" }), lead("other-campaign", { campaignId: "camp-2" }),
     lead("github", { sourcePlatform: "GitHub" }), lead("erased", { complianceFlags: { ...base.complianceFlags, anonymized: true } }),
     lead("no-url", { linkedinUrl: "" }),
   ];
-  assert.deepEqual(readsForScan(candidates, "camp-1", "run-1"), [
+  // Candidates carry the run's (job's) id: the provider run id alone found none.
+  assert.deepEqual(readsForScan(candidates, "camp-1", ["provider-1"]), []);
+  assert.deepEqual(readsForScan(candidates, "camp-1", ["job-1", "provider-1"]), [
     { candidateId: "high", publicId: "high-x" }, { candidateId: "low", publicId: "low-x" },
   ]);
   const many = Array.from({ length: 130 }, (_, i) => lead(`p${i}`));
-  assert.equal(readsForScan(many, "camp-1", "run-1").length, READS_PER_SCAN);
+  assert.equal(readsForScan(many, "camp-1", ["job-1"]).length, READS_PER_SCAN);
 });
 
 test("reads 10 s apart, under the daily profile-view cap shared with lookups", () => {
@@ -82,6 +84,7 @@ test("guards: the extension's routes only, the person asked for, no LinkedIn wri
   const source = readFileSync("src/lib/linkedin-bridge/scan-reads.ts", "utf8");
   assert.match(source, /s\.readFullProfiles && s\.providerRunId/);
   assert.match(source, /userId: job\.actor_id/, "the scanning user's own extension reads");
+  assert.match(source, /readsForScan\(state\.candidates \?\? \[\], job\.campaign_id, \[job\.id, step\.providerRunId!\]\)/);
   assert.match(readFileSync("src/app/api/source/campaign/route.ts", "utf8"), /try \{ await queueScanReads\(saved\); \} catch/);
   const panel = readFileSync("src/components/run/campaign-sourcing-panel.tsx", "utf8");
   assert.match(panel, /fullReads\?\.paired && readFull \? \{ readFullProfiles: true \}/);

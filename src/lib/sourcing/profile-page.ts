@@ -8,6 +8,7 @@
 
 import type { Candidate, CandidateLawfulBasis, WorkspaceState } from "@/lib/types";
 import { isPlaceOnly } from "@/lib/geo/places";
+import { candidatePhotoUrl } from "@/lib/candidate-photo";
 import { candidateProfileIdentity, dedupeCandidates } from "@/lib/rules";
 import { scoreCandidate } from "@/lib/scoring";
 import { effectiveWeights } from "@/lib/skills";
@@ -30,6 +31,8 @@ export interface ProfilePage {
   lines: string[];
   /** "experience": the "Show all experiences" page, only jobs on it. */
   section?: "experience";
+  /** The profile photo (LinkedIn's image server only; anything else is dropped). */
+  photo?: string;
 }
 
 export interface ReadProfile {
@@ -313,6 +316,7 @@ export function clipProfileIntoState(state: WorkspaceState, input: ClipInput): {
       techStack: [...new Set([...known.techStack, ...fields.techStack])],
       ...(experience ? { experience } : {}),
       ...(experienceShown ? { experienceShown } : {}),
+      ...(candidatePhotoUrl(input.page.photo) ? { avatarUrl: candidatePhotoUrl(input.page.photo) } : {}),
       recentActivity: readBy(input.via, date),
     };
     const { score, breakdown } = scoreCandidate(next, jd, weights);
@@ -327,12 +331,14 @@ export function clipProfileIntoState(state: WorkspaceState, input: ClipInput): {
   }
 
   const at = now.toISOString();
+  const photo = candidatePhotoUrl(input.page.photo);
   const raw: Candidate = {
     id: genId("cand"),
     campaignId: campaign.id,
     name: profile.name,
     email: "",
     avatarInitials: initialsFrom(profile.name),
+    ...(photo ? { avatarUrl: photo } : {}),
     currentTitle: fields.currentTitle,
     currentCompany: fields.currentCompany,
     location: fields.location,

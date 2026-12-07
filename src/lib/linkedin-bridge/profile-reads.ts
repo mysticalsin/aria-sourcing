@@ -47,10 +47,14 @@ export function readPageUrl(publicId: string, page: ReadPage): string {
   return page === "experience" ? `${base}details/experience/` : base;
 }
 
-/** The LinkedIn profiles of a finished scan step to read, best first. */
-export function readsForScan(candidates: Candidate[], campaignId: string, providerRunId: string): { candidateId: string; publicId: string }[] {
+/** The LinkedIn profiles of a finished scan to read, best first. A run
+ *  stamps its candidates with the run's id (unified-run.ts), not the
+ *  provider's: both are accepted (the first live scan queued nothing,
+ *  shift 477). */
+export function readsForScan(candidates: Candidate[], campaignId: string, runIds: readonly string[]): { candidateId: string; publicId: string }[] {
+  const runs = new Set(runIds.filter(Boolean));
   return candidates
-    .filter((c) => c.campaignId === campaignId && c.sourceRunId === providerRunId && c.sourcePlatform === "LinkedIn" && !c.complianceFlags.anonymized)
+    .filter((c) => c.campaignId === campaignId && Boolean(c.sourceRunId) && runs.has(c.sourceRunId!) && c.sourcePlatform === "LinkedIn" && !c.complianceFlags.anonymized)
     .sort((a, b) => b.matchScore - a.matchScore)
     .map((c) => ({ candidateId: c.id, publicId: c.linkedinUrl ? publicIdFromProfileUrl(c.linkedinUrl) : null }))
     .filter((r): r is { candidateId: string; publicId: string } => Boolean(r.publicId) && /^[A-Za-z0-9%_-]{3,100}$/.test(r.publicId!))

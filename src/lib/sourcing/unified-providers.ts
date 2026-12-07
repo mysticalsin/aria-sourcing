@@ -22,7 +22,7 @@ export function unifiedProviders(
   return {
     github: (clearance, query, count, signal) => searchGithubUsers(clearance, query, count, process.env.GITHUB_TOKEN ?? "", signal),
     stackOverflow: (clearance, query, count, signal) => searchStackOverflow(clearance, tagsOf(query), count, process.env.STACKEXCHANGE_KEY ?? "", signal),
-    webSearch: async (clearance, query, count, campaign, signal, offset = 0) => {
+    webSearch: async (clearance, query, count, campaign, signal, offset = 0, onProgress) => {
       const config = webSearchAnthropicConfig((await readWorkspace()).state.settings);
       const key = config ? await resolveAnthropicKey(config.apiKeyId) : "";
       if (!config || !key) return { ok: false, error: "Add an Anthropic key in Settings → AI & Models before searching the web." };
@@ -33,7 +33,7 @@ export function unifiedProviders(
       const outcome = await searchLinkedInWithClaude(clearance, key, { query, limit: count, model: config.model, signal,
         role: jd.title, location: placePhrases(jd)[0] ?? jd.location ?? "",
         searches: plan.searches, jobSeekerSearches: plan.jobSeekerSearches, userLocation: searcherLocation(jd),
-        queryAllowed: (q) => validateSourcingQuery("LinkedIn", q, campaign).ok });
+        queryAllowed: (q) => validateSourcingQuery("LinkedIn", q, campaign).ok, onProgress });
       recordAiUsage({ task: "sourcing", activity: "web-sourcing", model: config.model, usage: outcome.usage });
       if (outcome.ok) return { ok: true, hits: outcome.hits };
       const said = outcome.detail ? ` Anthropic said (${outcome.status}): "${outcome.detail}"` : outcome.status ? ` (HTTP ${outcome.status})` : "";
