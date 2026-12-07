@@ -43,6 +43,10 @@ function sensitiveCandidate(): Candidate {
     rejectionReason: "Personal assessment",
     referredBy: "Employee Name",
     dna: ["Personal trait"],
+    experience: ["DevOps · Secret employer · Jan 2020 – Present · London"],
+    experienceShown: { years: 9, inRole: 4 },
+    education: ["MSc · Secret school"],
+    languages: ["Secret language"],
   };
 }
 
@@ -76,6 +80,12 @@ test("candidate anonymization removes direct identifiers, authority, content, an
   assert.equal(JSON.stringify(redacted).includes("Ada Lovelace"), false);
   assert.equal(JSON.stringify(redacted).includes("ada@example.test"), false);
   assert.equal(JSON.stringify(redacted).includes("provider-person-1"), false);
+  // Work history names employers and places.
+  assert.equal(redacted.experience, undefined);
+  assert.equal(redacted.experienceShown, undefined);
+  assert.equal(redacted.education, undefined);
+  assert.equal(redacted.languages, undefined);
+  assert.equal(JSON.stringify(redacted).includes("Secret"), false);
 });
 
 test("candidate erasure tombstones remain immutable across later local mutations", () => {

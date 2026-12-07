@@ -34,6 +34,11 @@ export function anonymizeCandidateRecord(candidate: Candidate): Candidate {
     techStack: [],
     jobSeeking: undefined,
     yearsExperience: null,
+    // Work history names employers and places: identifying, so it goes too.
+    experience: undefined,
+    experienceShown: undefined,
+    education: undefined,
+    languages: undefined,
     companyStageExperience: [],
     industryExperience: [],
     recentActivity: "",
