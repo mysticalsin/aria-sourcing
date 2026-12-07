@@ -24,6 +24,7 @@ import { corpusServerReadEnabled, supabaseEnabled } from "@/lib/supabase/config"
 import { CANDIDATE_STAGES, SOURCE_PLATFORMS, type Candidate, type CandidateStage } from "@/lib/types";
 import { cn, pluralize } from "@/lib/utils";
 import { availabilityRank, compareForOutreach } from "@/lib/sourcing/job-seeking";
+import { roleToVerify } from "@/lib/sourcing/role-check";
 import { Bookmark, Radar, Search, SlidersHorizontal, Sparkles } from "lucide-react";
 
 /** Small batches so a bulk draft over dozens of candidates never blocks the
@@ -173,6 +174,8 @@ function CandidatesView() {
   const [query, setQuery] = React.useState("");
   const [sort, setSort] = React.useState<CandidateSort>("available");
   const [availability, setAvailability] = React.useState("all");
+  // Role shown in the search result, or still to verify (role-check.ts).
+  const [roleCheck, setRoleCheck] = React.useState<"all" | "shown" | "verify">("all");
   const [stage, setStage] = React.useState("all");
   const [source, setSource] = React.useState("all");
   const [selected, setSelected] = React.useState<Candidate | null>(null);
@@ -212,6 +215,7 @@ function CandidatesView() {
       if (stage !== "all" && c.stage !== stage) return false;
       if (source !== "all" && c.sourcePlatform !== source) return false;
       if (availability !== "all" && availabilityRank(c) < (availability === "seeking" ? 2 : 1)) return false;
+      if (roleCheck !== "all" && roleToVerify(c) !== (roleCheck === "verify")) return false;
       if (!q) return true;
       return (
         c.name.toLowerCase().includes(q) ||
@@ -227,14 +231,14 @@ function CandidatesView() {
           : lastActivityIso(b) - lastActivityIso(a),
     );
     return result;
-  }, [candidates, campaignFilter, query, stage, source, availability, sort]);
+  }, [candidates, campaignFilter, query, stage, source, availability, roleCheck, sort]);
 
   // Reset to page 1 whenever the result set could reshuffle out from under the
   // current page (filter/sort change or a bigger page size) — never leave the
   // user staring at a page that's now past the end.
   React.useEffect(() => {
     setPage(0);
-  }, [campaignFilter, query, stage, source, availability, sort, pageSize]);
+  }, [campaignFilter, query, stage, source, availability, roleCheck, sort, pageSize]);
 
   const localTotalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const localClampedPage = Math.min(page, localTotalPages - 1);
@@ -273,7 +277,7 @@ function CandidatesView() {
   ];
 
   const hasActiveFilters = query.trim() !== "" || stage !== "all" || source !== "all";
-  const activeFilterCount = (campaignFilter !== "all" ? 1 : 0) + (stage !== "all" ? 1 : 0) + (source !== "all" ? 1 : 0) + (availability !== "all" ? 1 : 0);
+  const activeFilterCount = (roleCheck !== "all" ? 1 : 0) + (campaignFilter !== "all" ? 1 : 0) + (stage !== "all" ? 1 : 0) + (source !== "all" ? 1 : 0) + (availability !== "all" ? 1 : 0);
   const campaignCounts = React.useMemo(() => {
     const counts = new Map<string, number>();
     for (const c of candidates) counts.set(c.campaignId, (counts.get(c.campaignId) ?? 0) + 1);
@@ -525,6 +529,20 @@ function CandidatesView() {
             value={source}
             onChange={(e) => setSource(e.target.value)}
           />
+          {!serverPreview && (
+            <Select
+              id="candidate-role-check"
+              aria-label="Role check"
+              className="sm:w-44"
+              options={[
+                { value: "all", label: "Any role check" },
+                { value: "shown", label: "Role shown" },
+                { value: "verify", label: "Role to verify" },
+              ]}
+              value={roleCheck}
+              onChange={(e) => setRoleCheck(e.target.value === "verify" ? "verify" : e.target.value === "shown" ? "shown" : "all")}
+            />
+          )}
           {!serverPreview && (
             <Select
               id="candidate-availability"

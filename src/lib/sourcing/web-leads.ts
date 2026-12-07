@@ -115,7 +115,8 @@ export function extractLead(hit: SearchHit, platform: WebSearchPlatform): WebLea
   // they are neither a title nor a company (the signal is kept below).
   const parts = cleanedTitle
     .split(/\s+-\s+/)
-    .map((p) => p.replace(OPEN_TO_WORK_TAG, " ").replace(/\s+/g, " ").replace(/^[\s|·,]+|[\s|·,]+$/g, "").trim())
+    .map((p) => p.replace(OPEN_TO_WORK_TAG, " ").replace(/[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}\u{FE0F}\u{200D}]/gu, " ")
+      .replace(/\*\*/g, "").replace(/\s+/g, " ").replace(/^[\s|·,]+|[\s|·,]+$/g, "").trim())
     .filter((p, i) => Boolean(p) && (i === 0 || !isAvailabilityMarker(p)));
   // Common LinkedIn/profile title shape: "Name - Title - Company". Take what's there;
   // never invent a company or title the result text doesn't actually contain. When the
@@ -175,9 +176,21 @@ export function extractLead(hit: SearchHit, platform: WebSearchPlatform): WebLea
 
 /** Search-result text without markdown headings, bullets, emoji and the
  *  "Other similar profiles" block LinkedIn appends to a public page. */
+/** Text before the page's sidebar of other people's cards ("Jane Doe
+ *  Ingénieur DevOps Bron Connect · John Roe ..."): the card before the first
+ *  "Connect" is someone else too, so the cut goes back to the separator
+ *  before it, or drops everything when there is none. */
+function withoutPeopleCards(text: string): string {
+  const marker = /\s(?:Connect|Se connecter|Suivre|Follow|View profile|Voir le profil)\s*(?:·|$)/.exec(text);
+  if (!marker) return text;
+  const before = text.slice(0, marker.index);
+  const cut = Math.max(before.lastIndexOf(" · "), before.lastIndexOf(". "), before.lastIndexOf("… "), before.lastIndexOf(" | "));
+  return cut > 0 ? before.slice(0, cut) : "";
+}
+
 export function cleanSnippet(text: string): string {
-  return wellFormed(text)
-    .split(/#{1,6}\s*(?:other similar profiles|people also viewed|explore more posts)/i)[0]!
+  return withoutPeopleCards(wellFormed(text)
+    .split(/#{1,6}\s*(?:other similar profiles|people also viewed|explore more posts)/i)[0]!)
     .replace(/^\s*#{1,6}\s*/gm, "")
     .replace(/^\s*[-*•]\s+/gm, "")
     .replace(/[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}\u{FE0F}\u{200D}]/gu, "")
@@ -218,8 +231,13 @@ export function placeInText(text: string): string {
 }
 
 function headlineFromSnippet(snippet: string): string {
-  const first = snippet.split(/(?<=[.!?])\s|\s[·|]\s/)[0]?.trim() ?? "";
-  if (!first || first.length > 90 || /^(?:i|i'm|i am|my|we|as an?)\b/i.test(first)) return "";
+  const first = snippet.replace(/^(?:About|À propos|A propos)\s+/i, "")
+    .split(/(?<=[.!?])\s|\s[·|]\s|…/)[0]?.trim() ?? "";
+  // A sentence cut out of a bio ("…consultant DevOps En anglais") or one
+  // about the person ("Ingénieur Cloud avec 7 ans d'expérience") is not a headline.
+  if (!first || first.length > 70 || /^[\p{Ll}…]/u.test(first) ||
+    /^(?:i|i'm|i am|my|we|as an?|en tant que|je)\b/i.test(first) ||
+    /\s(?:avec|with|depuis|since|years|ans)\s/i.test(first)) return "";
   return looksLikeJobTitle(first) ? first.replace(/[.!?]$/, "") : "";
 }
 

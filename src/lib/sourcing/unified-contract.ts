@@ -28,6 +28,10 @@ export type SourceStep = Omit<SourceChoice, "source"> & {
   /** The people left out, with their profile link: kept on the campaign's
    *  latest run only (forgotten when the next run starts). */
   excludedProfiles?: { name: string; url: string; reason: string }[];
+  /** Of the profiles added, how many have their role still to verify. */
+  toVerify?: number;
+  /** Known profiles found again and completed (place, title...). */
+  refreshed?: number;
   error?: string;
   // Server-owned provider binding; never accepted in a browser request.
   providerRunId?: string; externalRunId?: string; datasetId?: string;
@@ -85,8 +89,8 @@ export function jobStatus(steps: SourceStep[]): CampaignSourcingJob["status"] {
 export function publicSourcingJob(job: CampaignSourcingJob, actorId: string, administrator = false) {
   return { id: job.id, campaignId: job.campaign_id, status: job.status,
     createdAt: job.created_at, canAdvance: job.actor_id === actorId, canClose: administrator || job.actor_id === actorId,
-    steps: job.steps.map(({ source, query, limit, status, found, added, duplicates, excluded, exclusions, excludedProfiles, error }) =>
-      ({ source, query, limit, status, found, added, duplicates, excluded, exclusions: exclusions ?? [], excludedProfiles: excludedProfiles ?? [], error })) };
+    steps: job.steps.map(({ source, query, limit, status, found, added, duplicates, excluded, exclusions, excludedProfiles, toVerify, refreshed, error }) =>
+      ({ source, query, limit, status, found, added, duplicates, excluded, exclusions: exclusions ?? [], excludedProfiles: excludedProfiles ?? [], toVerify: toVerify ?? 0, refreshed: refreshed ?? 0, error })) };
 }
 export type PublicSourcingJob = ReturnType<typeof publicSourcingJob>;
 

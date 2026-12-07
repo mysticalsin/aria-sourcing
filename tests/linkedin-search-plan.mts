@@ -202,3 +202,35 @@ test("target companies: searched first with the trade word, and evidence for \"N
   assert.deepEqual(result.accepted.map((x) => x.name), ["Mia X"]);
   assert.match(result.accepted[0]!.recentActivity, /search for a target company \("DevOps" Mantu Lyon\)/);
 });
+
+test("re-found profiles fill their blanks; a confirmed result promotes a profile to verify", async () => {
+  const { refreshKnownProfiles } = await import("../src/lib/sourcing/candidate-mappers");
+  const devops: JobAnalysis = { ...jd, title: "Ingénieur DevOps", location: "Lyon", requiredSkills: ["Kubernetes"] };
+  const c = { ...campaign, jobAnalysis: devops };
+  const first = mapWebSearchCandidates([extractLead({ url: "https://www.linkedin.com/in/ana-x", title: "Ana X - Mantu | LinkedIn", snippet: "", countryHint: "FR",
+    matchedQueries: ['"Ingénieur DevOps" Lyon'] }, "LinkedIn")], c, "q", "LinkedIn", []).accepted;
+  assert.equal(first.length, 1);
+  assert.equal(first[0]!.location, "France (LinkedIn page)");
+  assert.ok(first[0]!.recentActivity.startsWith("Role to verify"));
+  const again = extractLead({ url: "https://www.linkedin.com/in/ana-x", title: "Ana X - Ingénieur DevOps - Mantu | LinkedIn",
+    snippet: "Ingénieur DevOps chez Mantu · Lyon, Auvergne-Rhône-Alpes, France" }, "LinkedIn");
+  const [updated] = refreshKnownProfiles(first, [again], c);
+  assert.equal(updated!.currentTitle, "Ingénieur DevOps");
+  assert.equal(updated!.location, "France (LinkedIn page)", "a known place is never overwritten");
+  assert.ok(!updated!.recentActivity.startsWith("Role to verify"));
+  assert.deepEqual(refreshKnownProfiles(first, [], c), []);
+});
+
+test("the sidebar of other people's cards is not this person's text", () => {
+  const lead = extractLead({ url: "https://www.linkedin.com/in/s-x", title: "Sam X - Acme | LinkedIn",
+    snippet: "Sylvain B Expert Technique / Ingénieur DevOps Bron Connect · Patrick H Agent de support technique chez Groupe ADP Greater Paris Connect · " }, "LinkedIn");
+  assert.equal(lead.snippet, "");
+  assert.equal(lead.title, "");
+  const mixed = extractLead({ url: "https://www.linkedin.com/in/r-x", title: "Rae X - Acme | LinkedIn",
+    snippet: "Ingénieur DevOps chez Acme · Lyon, Auvergne-Rhône-Alpes, France · Jane D Ingénieure Cloud Bron Connect · John R Dev Connect" }, "LinkedIn");
+  assert.equal(mixed.snippet, "Ingénieur DevOps chez Acme · Lyon, Auvergne-Rhône-Alpes, France");
+  const about = extractLead({ url: "https://www.linkedin.com/in/t-x", title: "Tom X - Acme | LinkedIn", snippet: "About Ingénieur DevOps / SRE avec plus de 20 ans d'expérience" }, "LinkedIn");
+  assert.equal(about.title, "");
+  const cut = extractLead({ url: "https://www.linkedin.com/in/u-x", title: "Uma X - Acme | LinkedIn", snippet: "…consultant DevOps En anglais ça se traduit par build engineer" }, "LinkedIn");
+  assert.equal(cut.title, "");
+});

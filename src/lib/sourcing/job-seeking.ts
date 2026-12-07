@@ -14,6 +14,7 @@
 // "recherche un développeur") is not a job search: in that context only the
 // unambiguous markers count.
 
+import { roleToVerify } from "./role-check";
 import type { Candidate, JobSeekingSignal, JobSeekingStatus } from "@/lib/types";
 
 interface Pattern {
@@ -121,10 +122,12 @@ export function availabilityRank(candidate: Pick<Candidate, "jobSeeking">): numb
 /** Who to look at and contact first: people looking for a job, then people
  *  open to offers, then everyone else; best match first within each group. */
 export function compareForOutreach(
-  a: Pick<Candidate, "jobSeeking" | "matchScore">,
-  b: Pick<Candidate, "jobSeeking" | "matchScore">,
+  a: Pick<Candidate, "jobSeeking" | "matchScore"> & { recentActivity?: string },
+  b: Pick<Candidate, "jobSeeking" | "matchScore"> & { recentActivity?: string },
 ): number {
-  return availabilityRank(b) - availabilityRank(a) || b.matchScore - a.matchScore;
+  // A profile whose role is still to verify comes after the confirmed ones.
+  const toVerify = (c: { recentActivity?: string }) => Number(roleToVerify({ recentActivity: c.recentActivity ?? "" }));
+  return toVerify(a) - toVerify(b) || availabilityRank(b) - availabilityRank(a) || b.matchScore - a.matchScore;
 }
 
 /** The `jobSeeking` field for a candidate built from this text (spread it). */

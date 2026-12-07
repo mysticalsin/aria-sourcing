@@ -1,17 +1,20 @@
-import { dedupeCandidates } from "@/lib/rules";
 import { scoreCandidate } from "@/lib/scoring";
 import type { GithubUser } from "@/lib/sourcing/github-identity";
 import { skillsObservedIn } from "@/lib/sourcing/skill-evidence";
 import { jobSeekingField } from "@/lib/sourcing/job-seeking";
 import { linkedInLeadRelevance } from "@/lib/sourcing/lead-relevance";
 import { geoTargetForJob, locationVerdict } from "@/lib/geo/target";
+import { countryName } from "@/lib/geo/places";
 import type { WebLead, WebSearchPlatform } from "@/lib/sourcing/web-leads";
 import type { Campaign, Candidate, ScoringWeights } from "@/lib/types";
-import type { CandidateDedupeIdentity } from "@/lib/rules";
+import { candidateProfileIdentity, dedupeCandidates, type CandidateDedupeIdentity } from "@/lib/rules";
+import { roleToVerify } from "@/lib/sourcing/role-check";
 import { genId, initialsFrom, wellFormedDeep } from "@/lib/utils";
 
 export interface SourceResult {
   accepted: Candidate[];
+  /** Known profiles of the campaign a run found again, with blanks filled. */
+  updated?: Candidate[];
   /** `url`: the profile link of a person left out (shown on the latest run
    *  only, so a recruiter can spot a wrong exclusion). */
   skipped: { name: string; reason: string; url?: string }[];
@@ -146,8 +149,9 @@ export function mapWebSearchCandidates(
       avatarInitials: initialsFrom(lead.name),
       currentTitle: lead.title,
       currentCompany: lead.company,
-      // Only a place the result text states; blank otherwise.
-      location: lead.location ?? "",
+      // A place the result text states, else the country of the LinkedIn
+      // address, said as such; blank otherwise. Never guessed.
+      location: lead.location ?? (lead.countryHint ? `${countryName(lead.countryHint)} (LinkedIn page)` : ""),
       timezone: "",
       linkedinUrl: platform === "LinkedIn" ? lead.url : "",
       githubUrl: "",
@@ -182,6 +186,43 @@ export function mapWebSearchCandidates(
 
   const result = scoreAndDedupe(raw, campaign, existing, weights);
   return { accepted: result.accepted, skipped: [...irrelevant, ...result.skipped] };
+}
+
+/**
+ * A run that finds a known profile of this campaign again fills what its
+ * record lacks (place, title, company, availability), never overwrites what
+ * it has. A profile whose role was to verify becomes confirmed when the new
+ * result shows the role. Re-scored on the campaign's brief.
+ */
+export function refreshKnownProfiles(
+  existing: Candidate[],
+  leads: WebLead[],
+  campaign: CandidateMappingCampaign,
+  weights: ScoringWeights = campaign.scoringWeights,
+): Candidate[] {
+  const jd = campaign.jobAnalysis;
+  const allSkills = [...jd.requiredSkills, ...jd.niceToHaveSkills];
+  const byIdentity = new Map(leads.map((lead) => [candidateProfileIdentity(lead.url), lead]));
+  const updated: Candidate[] = [];
+  for (const candidate of existing) {
+    if (candidate.campaignId !== campaign.id || !candidate.linkedinUrl || candidate.complianceFlags.anonymized) continue;
+    const lead = byIdentity.get(candidateProfileIdentity(candidate.linkedinUrl));
+    if (!lead) continue;
+    const patch: Partial<Candidate> = {};
+    if (!candidate.location.trim() && lead.location) patch.location = lead.location;
+    if (!candidate.currentTitle.trim() && lead.title) patch.currentTitle = lead.title;
+    if (!candidate.currentCompany.trim() && lead.company) patch.currentCompany = lead.company;
+    if (!candidate.jobSeeking && lead.jobSeeking) patch.jobSeeking = lead.jobSeeking;
+    const verdict = linkedInLeadRelevance(lead, jd);
+    if (roleToVerify(candidate) && verdict.ok && !verdict.unconfirmed && lead.snippet) patch.recentActivity = lead.snippet;
+    else if (/^Found via /.test(candidate.recentActivity) && lead.snippet) patch.recentActivity = lead.snippet;
+    if (Object.keys(patch).length === 0) continue;
+    const next: Candidate = { ...candidate, ...patch };
+    next.techStack = [...new Set([...candidate.techStack, ...skillsObservedIn(`${next.currentTitle} ${next.currentCompany} ${lead.snippet}`, allSkills)])];
+    const { score, breakdown } = scoreCandidate(next, jd, weights);
+    updated.push(wellFormedDeep({ ...next, matchScore: score, matchBreakdown: breakdown }));
+  }
+  return updated;
 }
 
 function scoreAndDedupe(

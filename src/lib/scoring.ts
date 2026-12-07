@@ -264,7 +264,12 @@ function scoreLocation(c: Candidate, jd: JobAnalysis): { score: number; rational
       return { score: 94, rationale: `Based in ${c.location}: ${verdict.detail.charAt(0).toLowerCase()}${verdict.detail.slice(1)}, search area ${target.label}.` };
     }
     if (verdict.status === "mismatch") return { score: verdict.sameCountry ? 40 : 15, rationale: `${verdict.reason}.` };
-    // Unknown (a country only, an unrecognised place): the text checks below decide.
+    // The right country, no town (a country page, a vast region): neutral,
+    // not the "Europe" bonus the text rules below would give.
+    if (/city not shown|town not recognised/.test(verdict.detail)) {
+      return { score: 55, rationale: `${verdict.detail}; search area ${target.label}.` };
+    }
+    // Unknown (an unrecognised place): the text checks below decide.
   }
   const europeFocus = jobAnalysisIsEuropeFocused(jd);
   const europeHit = candidateMatchesEurope(c);

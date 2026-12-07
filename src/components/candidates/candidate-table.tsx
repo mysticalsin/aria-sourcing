@@ -1,5 +1,6 @@
 "use client";
 
+import { ROLE_TO_VERIFY, roleToVerify } from "@/lib/sourcing/role-check";
 import * as React from "react";
 import {
   Badge,
@@ -128,7 +129,7 @@ export function CandidateTable({
                 </span>
               </span>
               <span className="mt-0.5 block truncate text-xs text-muted">
-                {[c.currentTitle || (c.recentActivity.startsWith("Role to verify") ? "Role to verify" : ""), c.currentCompany].filter(Boolean).join(" @ ") || "Role not provided"}
+                {[c.currentTitle || (roleToVerify(c) ? ROLE_TO_VERIFY : ""), c.currentCompany].filter(Boolean).join(" @ ") || "Role not provided"}
               </span>
               <span className="mt-2 flex flex-wrap items-center gap-1.5">
                 <Badge tone={toneForStage(c.stage)} size="sm" dot>
@@ -250,7 +251,7 @@ export function CandidateTable({
                       ))}
                     </div>
                     <p className="truncate text-xs text-muted">
-                      {[c.currentTitle || (c.recentActivity.startsWith("Role to verify") ? "Role to verify" : ""), c.currentCompany].filter(Boolean).join(" @ ") ||
+                      {[c.currentTitle || (roleToVerify(c) ? ROLE_TO_VERIFY : ""), c.currentCompany].filter(Boolean).join(" @ ") ||
                         "Role not provided"}
                     </p>
                   </div>

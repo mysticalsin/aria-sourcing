@@ -2,11 +2,12 @@ import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import type { Campaign, WorkspaceState } from "@/lib/types";
 import { evaluateNeedReadiness } from "@/lib/needs/readiness";
-import { mapGithubCandidates, mapWebSearchCandidates, type SourceResult } from "./candidate-mappers";
+import { mapGithubCandidates, mapWebSearchCandidates, refreshKnownProfiles, type SourceResult } from "./candidate-mappers";
 import { extractLead, type SearchHit, type WebLead } from "./web-leads";
 import { canonicalLinkedInProfileUrl } from "./claude-web-search";
 import { compareForOutreach } from "./job-seeking";
 import { previousWebSearchRuns } from "./linkedin-search-plan";
+import { roleToVerify } from "./role-check";
 import { effectiveWeights } from "@/lib/skills";
 import { candidateProfileIdentity } from "@/lib/rules";
 import { campaignAllowsLiveSourcing } from "./campaign-lifecycle";
@@ -47,7 +48,8 @@ function currentCampaign(workspace: SourcingWorkspace, job: CampaignSourcingJob)
   return campaign;
 }
 function addResults(state: WorkspaceState, campaign: Campaign, result: SourceResult): WorkspaceState {
-  const candidates = [...result.accepted, ...state.candidates];
+  const updatedById = new Map((result.updated ?? []).map((c) => [c.id, c]));
+  const candidates = [...result.accepted, ...state.candidates.map((c) => updatedById.get(c.id) ?? c)];
   const next = { ...state, candidates };
   return { ...next, campaigns: state.campaigns.map((c) => c.id !== campaign.id ? c : { ...c,
     metrics: computeCampaignMetrics(candidates.filter((p) => p.campaignId === c.id), c.metrics,
@@ -86,6 +88,8 @@ export async function advanceUnifiedRun(job: CampaignSourcingJob, repo: UnifiedR
         step.excluded = mapped.skipped.length - step.duplicates;
         step.exclusions = summarizeExclusions(mapped.skipped.filter((x) => !x.reason.startsWith("Duplicate")));
         step.excludedProfiles = excludedProfilesOf(mapped.skipped);
+        step.toVerify = mapped.accepted.filter(roleToVerify).length;
+        step.refreshed = mapped.updated?.length ?? 0;
         next = addResults(ws.state, campaign, mapped);
       }
       const result = await repo.finish(job, token, steps, ws, next);
@@ -187,13 +191,14 @@ export async function advanceUnifiedRun(job: CampaignSourcingJob, repo: UnifiedR
     const unsafe = outcome.hits.length - leads.length;
     step.found = outcome.hits.length; step.status = "completed";
     await finish((state, c) => {
-      const mapped = mapWebSearchCandidates(leads, c, step.query, "LinkedIn", state.candidates, effectiveWeights(c.scoringWeights, state.skills));
+      const weights = effectiveWeights(c.scoringWeights, state.skills);
+      const mapped = mapWebSearchCandidates(leads, c, step.query, "LinkedIn", state.candidates, weights);
+      mapped.updated = refreshKnownProfiles(state.candidates, leads, c, weights);
       for (let i = 0; i < unsafe; i++) mapped.skipped.push({ name: "", reason: "Not a LinkedIn profile URL" });
       // The search returns more than asked for (the role check drops some):
       // keep the requested number: profiles whose result shows the role
       // before those to verify, then people looking for a job first.
-      const toVerify = (c: { recentActivity: string }) => Number(c.recentActivity.startsWith("Role to verify"));
-      const ranked = [...mapped.accepted].sort((a, b) => toVerify(a) - toVerify(b) || compareForOutreach(a, b));
+      const ranked = [...mapped.accepted].sort(compareForOutreach);
       mapped.accepted = ranked.slice(0, step.limit);
       for (const extra of ranked.slice(step.limit)) mapped.skipped.push({ name: extra.name, reason: "Beyond the requested number of profiles", url: extra.linkedinUrl });
       return mapped;
