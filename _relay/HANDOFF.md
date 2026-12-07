@@ -25,9 +25,15 @@ status: past-experience-sourcing-on-3010
   Owner's $5 sourcing test: $4.54 used, closed. Owner's $3 allowance
   (2026-12-07): $1.59 used by three runs ($0.51, $0.53, $0.55); no further
   run without him.
-- Owner's Chrome extension is paired with :3010 (admin@aria.local). v0.4.1
+- Owner's Chrome extension is paired with :3010 (admin@aria.local). v0.4.2
   needs a reload in chrome://extensions. v0.4.0's Add failed for every
   profile ("The erasure register could not be checked"), fixed in 0cd97412.
+  The owner added "Tony Walteur" with v0.4.1: name and place only (the real
+  French page's sections were not recognised); v0.4.2 reads sections by
+  anchor: re-add him to complete the record.
+- Scoring model 3 (ada03595): "Role match" dimension; :3010 workspace
+  migrated to STATE_VERSION 24 server-side (same normalizeWorkspaceState,
+  guarded on updated_at). Owner now 72, first of 93 (was 65).
 - :3000 app and agents still stopped. Open Codex findings unchanged.
 
 ## Done this shift
@@ -99,7 +105,7 @@ status: past-experience-sourcing-on-3010
 
 ## Next steps
 
-1. Owner: reload the extension (chrome://extensions, v0.4.1), open a
+1. Owner: reload the extension (chrome://extensions, v0.4.2), open a
    LinkedIn profile, popup -> "Add to ARIA". First real-page check: the
    candidate should show a Work history with titles and dates. If lines
    are missing (LinkedIn markup changed), capture the popup's message and
@@ -251,6 +257,15 @@ status: past-experience-sourcing-on-3010
   recorded on synthetic demo profiles (owner, 2026-11-02).
 
 ## Watch out
+
+- A browser load migrates the workspace in memory but does not save it
+  (skipNextPersist): the stored version moves on the next change. To have
+  stored scores follow a scoring change at once, run normalizeWorkspaceState
+  on the stored state and write it back with an updated_at guard (done for
+  model 3 on :3010).
+- The extension's page reader is checked on fixtures in Chromium, not on a
+  real signed-in page by an agent: if a real page reads badly again, the
+  popup now shows the read summary (lines, sections, jobs).
 
 - `candidate_erasure_tombstone_exists` and the other erasure functions are
   EXECUTE for postgres only: service-role code cannot call them over
