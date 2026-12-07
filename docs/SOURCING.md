@@ -317,15 +317,27 @@ it; `src/lib/sourcing/experience-evidence.ts` reads those quotes back.
 - **Score**: the experience dimension uses `experienceShown` when it settles
   the band (at least the minimum, or past the ceiling); a shorter view stays
   neutral (50), since the rest of the history is not shown.
-- **Searches**: two fixed searches on how people describe their past,
-  `"en tant qu'ingénieur DevOps" Lyon` and `"as a DevOps Engineer" Lyon`
-  (French title, English variant), in place of the company searches. With a
-  small budget they leave room for a rotating variant.
+- **Searches**: up to two fixed searches on how people describe their past,
+  in the brief title's language only (`"en tant qu'ingénieur DevOps" Lyon`,
+  then the first approved variant in French), in place of the company
+  searches. With a small budget they leave room for a rotating variant.
+- **Structured data**: LinkedIn pages carry schema.org data Claude can quote
+  (`"jobTitle"`, `"worksFor":[{"name","location"}]`, `"addressLocality"`);
+  `structuredProfile()` reads the title, current employer and places, and the
+  JSON is never shown as profile text.
 - **Anonymization** now clears `experience`, `experienceShown`,
   `education` and `languages` (employers and places are identifying; they
   were kept before).
-- Not validated on a paid run yet: $0.46 of the owner's $5 was left, under
-  the cost of one run (~$0.45-0.49).
+- **Validation run** (owner's $3 allowance, 2026-12-07, $0.51): 128 found,
+  23 added (6 role shown, 17 to verify), 76 duplicates (6 completed with a
+  work history), 29 excluded. The owner was NOT among the 128 results: the
+  experience search did not surface his page without the company name.
+  Three problems, fixed after the run: at effort "low" Claude wrote lines
+  for about a fifth of the results (6.5k output tokens; now "medium" and a
+  line required for every profile); `"as a DevOps Engineer" Lyon` returned
+  people abroad and a man named Lyon (experience searches now in the brief's
+  language only); a page's JSON data appeared in a candidate's activity (now
+  read as data, never shown).
 
 ## 3. Signal-aware scoring
 

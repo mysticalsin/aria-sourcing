@@ -16,11 +16,13 @@ status: past-experience-sourcing-on-3010
 - :3010 (`aria-odoo-e2e`) rebuilt from the shift-477 code, healthy.
 - :3010 workspace: one campaign `camp_1796407533682_ing-nieur-devops-senior`
   ("Ingénieur DevOps Senior", Lyon, hybrid, CDI; its `targetCompanies` key
-  removed by SQL this shift), 159 candidates from shift 476 (sourced before
-  this change: their work history fills in when a run finds them again).
-- AI spend this month on :3010: $4.77 (ledger /app/config/ai-usage.json);
-  $4.54 of it is the owner's $5 test. No paid run this shift: $0.46 left,
-  one run costs $0.45-0.49.
+  removed by SQL this shift), 182 candidates (159 from shift 476, 23 from
+  the validation run), the owner's record among them (set aside for the
+  run, restored from `owner-record-backup.json` after it).
+- AI spend this month on :3010: $5.28 (ledger /app/config/ai-usage.json).
+  Owner's $5 sourcing test: $4.54 used, closed. Owner's $3 validation
+  allowance (2026-12-07): $0.51 used by one run (146k input, 6.5k output
+  tokens).
 - :3000 app and agents still stopped. Open Codex findings unchanged.
 
 ## Done this shift
@@ -56,19 +58,28 @@ status: past-experience-sourcing-on-3010
     for a rotating variant on small budgets.
   - Privacy fix: anonymization now clears `experience`, `experienceShown`,
     `education`, `languages` (they survived it before).
+- Validation run (owner: "un run de validation à 3$ max"), owner's record
+  set aside first: 128 found, 23 added, 76 duplicates (6 completed), 29
+  excluded; the owner NOT found (absent from all 128 results). Fixed after
+  it (commit 4b3b8926): effort "low" -> "medium" and a line required per
+  profile (Claude quoted ~1 profile in 5); experience searches in the brief
+  title's language only (the English one returned people abroad);
+  schema.org data (`jobTitle`, `worksFor`, `addressLocality`) read by
+  `structuredProfile()` and hidden from the shown text; one stored activity
+  cleaned of raw JSON by SQL.
 
 ## Blockers
 
-- None. A live check of the new prompt needs one paid run (~$0.45-0.49);
-  the owner's $5 test budget has $0.46 left: ask him first.
+- The owner is not found without his employer's name: generic and
+  experience searches on the public engine never return his page (shift
+  476 runs 1-7, shift 477 validation run).
 
 ## Next steps
 
-1. Owner: authorise one validation run (or a new budget) on the campaign
-   "Ingénieur DevOps Senior": check that the "Planned searches" list starts
-   with `"en tant qu'ingénieur DevOps" Lyon`, that "Role to verify" counts
-   drop, and that profiles show a Work history and "At least N yrs" in the
-   Experience fit.
+1. Owner decision: a second run to check the post-run fixes ($2.49 left of
+   his $3; expect ~$0.6-0.8 at effort "medium"): "Role to verify" share
+   should drop well under 17/23 and more profiles get a Work history. Do
+   not run it without his go-ahead (he allowed one run).
 2. Owner decision: "Add the LinkedIn profile I am looking at" from the
    extension (`.scratch/presentation-polish/issues/02-linkedin-clip-from-browser.md`).
 3. Malt and other free sources (`issues/04`); before Azure scale-out
@@ -82,6 +93,7 @@ status: past-experience-sourcing-on-3010
   wiped (done; backup below), then a campaign built from his own LinkedIn
   profile to prove the sourcing can find him; up to $5 of Anthropic spend
   for that test (one-off, $4.54 used). Done: found.
+- Owner 2026-12-07 (shift 477): one validation run, $3 max (done, $0.51).
 - Owner 2026-12-07 (shift 477): no targeting by company (the target
   companies field and searches are gone); sourcing reads candidates' past
   experience instead. Do not bring company searches back without him.
