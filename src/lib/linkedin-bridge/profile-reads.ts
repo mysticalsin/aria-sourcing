@@ -47,18 +47,29 @@ export function readPageUrl(publicId: string, page: ReadPage): string {
   return page === "experience" ? `${base}details/experience/` : base;
 }
 
+/** LinkedIn profiles to read, best score first, 100 at most. */
+function readsOf(candidates: Candidate[], keep: (c: Candidate) => boolean): { candidateId: string; publicId: string }[] {
+  return candidates
+    .filter((c) => c.sourcePlatform === "LinkedIn" && !c.complianceFlags.anonymized && keep(c))
+    .sort((a, b) => b.matchScore - a.matchScore)
+    .map((c) => ({ candidateId: c.id, publicId: c.linkedinUrl ? publicIdFromProfileUrl(c.linkedinUrl) : null }))
+    .filter((r): r is { candidateId: string; publicId: string } => Boolean(r.publicId) && /^[A-Za-z0-9%_-]{3,100}$/.test(r.publicId!))
+    .slice(0, READS_PER_SCAN);
+}
+
 /** The LinkedIn profiles of a finished scan to read, best first. A run
  *  stamps its candidates with the run's id (unified-run.ts), not the
  *  provider's: both are accepted (the first live scan queued nothing,
  *  shift 477). */
 export function readsForScan(candidates: Candidate[], campaignId: string, runIds: readonly string[]): { candidateId: string; publicId: string }[] {
   const runs = new Set(runIds.filter(Boolean));
-  return candidates
-    .filter((c) => c.campaignId === campaignId && Boolean(c.sourceRunId) && runs.has(c.sourceRunId!) && c.sourcePlatform === "LinkedIn" && !c.complianceFlags.anonymized)
-    .sort((a, b) => b.matchScore - a.matchScore)
-    .map((c) => ({ candidateId: c.id, publicId: c.linkedinUrl ? publicIdFromProfileUrl(c.linkedinUrl) : null }))
-    .filter((r): r is { candidateId: string; publicId: string } => Boolean(r.publicId) && /^[A-Za-z0-9%_-]{3,100}$/.test(r.publicId!))
-    .slice(0, READS_PER_SCAN);
+  return readsOf(candidates, (c) => c.campaignId === campaignId && Boolean(c.sourceRunId) && runs.has(c.sourceRunId!));
+}
+
+/** A campaign's LinkedIn profiles not read in full yet: what "Read this
+ *  campaign's profiles in full" queues, on a person's click. */
+export function readsForCampaign(candidates: Candidate[], campaignId: string, alreadyRead: ReadonlySet<string>): { candidateId: string; publicId: string }[] {
+  return readsOf(candidates, (c) => c.campaignId === campaignId && !alreadyRead.has(c.id));
 }
 
 /** Queue reads for the scanning user's paired extension. Already queued or

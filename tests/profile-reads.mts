@@ -99,3 +99,13 @@ test("guards: the extension's routes only, the person asked for, no LinkedIn wri
   assert.doesNotMatch(background, /PAGE_SETTLE_MS/);
   assert.match(poll, /moreReads,\n\s+readGapMs: READ_GAP_MS,/);
 });
+
+test("\"Read this campaign's profiles in full\": a person's click queues the campaign's profiles not read yet", async () => {
+  const { readsForCampaign } = await import("../src/lib/linkedin-bridge/profile-reads");
+  const candidates = [lead("a", { matchScore: 70 }), lead("b", { matchScore: 90 }), lead("c", { sourceRunId: undefined }), lead("d", { campaignId: "camp-2" })];
+  assert.deepEqual(readsForCampaign(candidates, "camp-1", new Set(["a"])).map((r) => r.candidateId), ["b", "c"]);
+  const route = readFileSync("src/app/api/linkedin/profile-reads/route.ts", "utf8");
+  // A signed-in person's same-origin click, for their own extension only.
+  assert.match(route, /requireBridgeUser\(req, \{ mutation: true \}\)/);
+  assert.match(route, /queueProfileReads\(svc, \{ workspaceId, userId, campaignId/);
+});

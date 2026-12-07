@@ -161,6 +161,11 @@ reads on first look, on click, daily for pending invitations).
 - The first live scan queued nothing: candidates carry the run's id
   (`sourceRunId = job.id`), the queue looked for the provider run id.
   Fixed (v0.5.2 / `readsForScan(..., [job.id, providerRunId])`).
+- "Read this campaign's profiles in full" (run panel, when paired): the
+  user's click queues the campaign's LinkedIn profiles not read yet, and
+  the failed ones again (`POST /api/linkedin/profile-reads`, same-origin,
+  for the clicking user's own extension). Candidates found before the
+  feature, or by a scan that queued nothing, get read this way.
 - The read also keeps the profile photo when LinkedIn's image server
   (media.licdn.com, `profile-displayphoto`) serves it (`candidatePhotoUrl`);
   it is a signed URL that expires, the app then shows the initials.

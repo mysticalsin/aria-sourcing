@@ -57,6 +57,8 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
   // (owner 2026-12-07). Offered when the extension is paired.
   const [fullReads, setFullReads] = React.useState<FullReadStatus | null>(null);
   const [readFull, setReadFull] = React.useState(true);
+  const [readsTick, setReadsTick] = React.useState(0);
+  const readsWaiting = (fullReads?.counts?.queued ?? 0) + (fullReads?.counts?.reading ?? 0) > 0;
   React.useEffect(() => {
     let stop = false;
     const load = async () => {
@@ -69,9 +71,23 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
       }
     };
     void load();
-    const timer = setInterval(() => void load(), 30_000);
+    // Every 10 s while reads wait (one goes every 15-20 s), else every 30 s.
+    const timer = setInterval(() => void load(), readsWaiting ? 10_000 : 30_000);
     return () => { stop = true; clearInterval(timer); };
-  }, [campaignId]);
+  }, [campaignId, readsTick, readsWaiting]);
+  const [queueing, setQueueing] = React.useState(false);
+  const [queueNote, setQueueNote] = React.useState("");
+  async function readCampaignInFull() {
+    setQueueing(true); setQueueNote("");
+    try {
+      const response = await fetch("/api/linkedin/profile-reads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ campaignId }) });
+      const body = await response.json();
+      if (!response.ok || !body.ok) throw new Error(body.error || "The reads could not be queued.");
+      setQueueNote(body.queued ? `${body.queued} ${body.queued === 1 ? "profile" : "profiles"} queued for your extension.` : "Every profile of this campaign is already read or waiting.");
+      setReadsTick((t) => t + 1);
+    } catch (err) { setQueueNote(err instanceof Error ? err.message : "The reads could not be queued."); }
+    finally { setQueueing(false); }
+  }
   const current = runs.find((r) => r.status === "active") ?? runs[0];
   const enabled = can(role, "source") && workspaceStatus.phase === "ready";
   const liveRef = React.useRef(true);
@@ -243,7 +259,6 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
           </details>}
           {step.error && <p className="mt-1 text-sm text-danger">{step.error}</p>}
         </div>)}
-        {fullReads?.paired && fullReadTotal(fullReads) > 0 && <FullReadProgress status={fullReads} />}
         {active && <p className="text-xs text-muted">Progress is saved. Returning to this campaign resumes the same run; the next steps wait for your return.</p>}
         {active && current.canClose && <div className="flex gap-2">
           {paused && current.canAdvance && <Button disabled={busy} onClick={() => void retryWorkspace()}>Resume saved run</Button>}
@@ -251,6 +266,13 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
         </div>}
         {active && !current.canAdvance && <p className="text-sm text-muted">The initiating operator must resume this search. An administrator can close it.</p>}
         {!active && <Button variant="secondary" onClick={onCandidates}>Review saved candidates</Button>}
+      </div>}
+      {fullReads?.paired && <div className="space-y-2" data-full-read-actions>
+        {fullReadTotal(fullReads) > 0 && <FullReadProgress status={fullReads} />}
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="secondary" size="sm" loading={queueing} disabled={queueing} onClick={() => void readCampaignInFull()}>Read this campaign&apos;s profiles in full</Button>
+          <p className="text-xs text-muted">{queueNote || "With your LinkedIn extension: every job with its dates, the place, the photo; the scores are updated. Each read is a visit of the profile from your account."}</p>
+        </div>
       </div>}
       {newCandidates.length > 0 && <div className="space-y-2"><h3 className="text-sm font-semibold">Shortlist preview</h3>
         {newCandidates.map((c, i) => { const identity = shortlistIdentity(c, settings.confidentialityMode); return <div key={c.id} className="flex items-start gap-3 border-t border-ink/10 pt-2 text-sm animate-fade-in" style={{ animationDelay: `${i * 70}ms` }}>
