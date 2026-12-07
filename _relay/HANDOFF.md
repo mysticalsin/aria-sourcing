@@ -34,7 +34,9 @@ status: past-experience-sourcing-on-3010
 - Scoring model 3 (ada03595): "Role match" dimension; :3010 workspace
   migrated to STATE_VERSION 24 server-side (same normalizeWorkspaceState,
   guarded on updated_at). Owner now 72, first of 93 (was 65).
-- :3000 app and agents still stopped. Open Codex findings unchanged.
+- :3000 stack (`aria-sourcing`) fully stopped 2026-12-07 at the owner's request
+  (gateway, auth, rest, db too; volumes kept). Odoo (`aria-odoo`) stopped.
+  Only `aria-odoo-e2e` (:3010) runs. Open Codex findings unchanged.
 
 ## Done this shift
 
