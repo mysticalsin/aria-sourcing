@@ -1,68 +1,79 @@
 ---
 project: MSourcing / ARIA
-shift: 476
+shift: 477
 agent: claude-code
 updated: 2026-12-07
-status: owner-sourced-from-own-profile-on-3010
+status: past-experience-sourcing-on-3010
 ---
 
-# Handoff - Shift 476
+# Handoff - Shift 477
 
 ## Current state
 
-- Branch `mbe-branch` pushed at the shift-476 relay commit. Gate green at
-  every commit (`npm run typecheck && npm run typecheck:tests && npm test`,
-  container `aria-gate:local`).
-- :3010 (`aria-odoo-e2e`) rebuilt from fde33cb8, healthy.
+- Branch `mbe-branch` pushed at the shift-477 relay commit. Gate green
+  (`npm run typecheck && npm run typecheck:tests && npm test`, container
+  `aria-gate:local`).
+- :3010 (`aria-odoo-e2e`) rebuilt from the shift-477 code, healthy.
 - :3010 workspace: one campaign `camp_1796407533682_ing-nieur-devops-senior`
-  ("Ingénieur DevOps Senior", Lyon, hybrid, CDI, target companies Mantu,
-  Amaris, Capgemini, Sopra Steria), 159 candidates (67 role shown, 92 role
-  to verify, 14 with a place), the owner among them
-  (linkedin.com/in/michaelbernard69, "Mantu", quote of his post). 10 runs.
+  ("Ingénieur DevOps Senior", Lyon, hybrid, CDI; its `targetCompanies` key
+  removed by SQL this shift), 159 candidates from shift 476 (sourced before
+  this change: their work history fills in when a run finds them again).
 - AI spend this month on :3010: $4.77 (ledger /app/config/ai-usage.json);
-  $4.54 of it is the owner's $5 test.
+  $4.54 of it is the owner's $5 test. No paid run this shift: $0.46 left,
+  one run costs $0.45-0.49.
 - :3000 app and agents still stopped. Open Codex findings unchanged.
 
 ## Done this shift
 
-- Wipe (SQL, one transaction, after a full backup): campaigns, candidates,
-  outreach, campaign/sourcing/outreach activities, activeCampaignId,
-  campaign_sourcing_jobs. Kept: erasure records, provider receipts, quotas,
-  LinkedIn bridge rows (now orphaned, invisible).
-- Campaign from a brief written from the owner's public profile, through
-  the intake UI (Playwright), then 10 LinkedIn web-search runs. Owner found
-  at run 8 (targeted first search) and again at run 9 with the generic
-  search + target companies only.
-- Fixes found by the live runs (commits f1710e32 .. fde33cb8): "Name -
-  Company" results (role evidence, "Role to verify"); search phrase without
-  level words; Anthropic refusal message shown; FR employment types (CDI
-  blocked creation); no Dust 409 in the console; hit cap 100 -> 5x limit
-  (paid results were dropped); LinkedIn place phrases read in text; region
-  alone not "in area"; markdown / "Welcome back" stripped; Claude cites every
-  returned profile and the location line; town sweep around the city; up to
-  100 LinkedIn profiles a run; exponential regex fixed; lone surrogates
-  fixed; people left out listed on the latest run; target companies in the
-  brief; sidebar cards not read as the person; title rules; re-found
-  profiles completed; roles to verify ranked last, counted, filterable;
-  country page shown as location, neutral country score.
+- Owner 2026-12-07: "on va éviter de cibler par entreprise mais améliore
+  l'algo de recherche pour aussi regarder les anciennes expériences des
+  candidats". Done:
+  - Target companies removed everywhere (JobAnalysis field, brief form and
+    JD view, brief reader, `detectTargetCompanies`, search plan, role check,
+    strict schema, sanitizer, tests).
+  - `src/lib/sourcing/experience-evidence.ts`: reads jobs (title, employer,
+    dates, length, place) from LinkedIn public-page text, EN and FR pages,
+    grouped jobs at one employer, education section and degrees left out;
+    reads "10 ans en tant qu'ingénieur DevOps" / "15 years of experience"
+    (job ads the person shared are ignored). Linear regexes, hostile-input
+    timing test.
+  - Claude's system prompt: read the whole experience list, past jobs
+    included; quote every entry showing the job with dates, length and
+    place, the person's own years, the location line. Quotes kept apart
+    (" · "), deduplicated, up to 1,500 characters a profile.
+  - Role check: current job in the role confirms a "Name - Company" page;
+    past job keeps the person with "Past role: ..." (headline shown);
+    a current internship = student profile; internships never count as
+    time in the role.
+  - Candidate: title, employer and place ("Lyon (current job)") from the
+    current job when the page title has none; `experience` (drawer "Work
+    history", labelled "shown on the public profile; may be partial");
+    new `experienceShown` {years, inRole} (lower bounds). Scored when it
+    settles the brief's band, neutral otherwise; never copied into
+    `yearsExperience`. Re-found profiles get it too.
+  - Search plan: `"en tant qu'ingénieur DevOps" Lyon` and `"as a DevOps
+    Engineer" Lyon` always run (in place of company searches), leaving room
+    for a rotating variant on small budgets.
+  - Privacy fix: anonymization now clears `experience`, `experienceShown`,
+    `education`, `languages` (they survived it before).
 
 ## Blockers
 
-- None.
+- None. A live check of the new prompt needs one paid run (~$0.45-0.49);
+  the owner's $5 test budget has $0.46 left: ask him first.
 
 ## Next steps
 
-1. Owner: look at the campaign on :3010: Candidates filter "Role check:
-   Role shown" for the confirmed list; the run panel's "Why N profiles were
-   left out" list.
+1. Owner: authorise one validation run (or a new budget) on the campaign
+   "Ingénieur DevOps Senior": check that the "Planned searches" list starts
+   with `"en tant qu'ingénieur DevOps" Lyon`, that "Role to verify" counts
+   drop, and that profiles show a Work history and "At least N yrs" in the
+   Experience fit.
 2. Owner decision: "Add the LinkedIn profile I am looking at" from the
-   extension (`.scratch/presentation-polish/issues/02-linkedin-clip-from-browser.md`):
-   the best way to verify "Role to verify" profiles and to add the people he
-   finds by browsing.
-3. Optional: target companies suggested by the brief reader (now only read
-   from the brief or typed); Malt and other sources (`issues/04`).
-4. Before Azure scale-out: `issues/03-azure-scale-out.md`.
-5. Carried over: Chrome extension address -> http://localhost:3010; ADR 0003
+   extension (`.scratch/presentation-polish/issues/02-linkedin-clip-from-browser.md`).
+3. Malt and other free sources (`issues/04`); before Azure scale-out
+   `issues/03-azure-scale-out.md`.
+4. Carried over: Chrome extension address -> http://localhost:3010; ADR 0003
    review, DPO on the Odoo erasure rule, IT prerequisites.
 
 ## Decisions made (don't relitigate)
@@ -71,12 +82,19 @@ status: owner-sourced-from-own-profile-on-3010
   wiped (done; backup below), then a campaign built from his own LinkedIn
   profile to prove the sourcing can find him; up to $5 of Anthropic spend
   for that test (one-off, $4.54 used). Done: found.
-- Shift 476 design choices (agent): LinkedIn "Name - Company" results are
-  kept only on search evidence (an exact title+place search, two role
-  searches, or the search of a target company that is their employer) and
-  marked "Role to verify"; they rank after confirmed profiles. The latest
-  run of a campaign lists the people it left out (name, link, reason),
-  forgotten when the next run starts.
+- Owner 2026-12-07 (shift 477): no targeting by company (the target
+  companies field and searches are gone); sourcing reads candidates' past
+  experience instead. Do not bring company searches back without him.
+- Shift 477 design choices (agent): a past job in the role keeps a person,
+  marked "Past role: ..." (no recency cut-off: the recruiter sees the dates);
+  years read from a page are lower bounds, scored only when they settle the
+  brief's band, never written to `yearsExperience`; internships never count
+  as time in the role.
+- Shift 476 design choices (agent): LinkedIn "Name - Company" results with no
+  job shown are kept only on search evidence (an exact title+place search or
+  two role searches) and marked "Role to verify"; they rank after confirmed
+  profiles. The latest run of a campaign lists the people it left out (name,
+  link, reason), forgotten when the next run starts.
 
 - Owner 2026-12-04 (shift 475): presentation of ARIA in about three weeks;
   six asks tracked in `.scratch/presentation-polish/spec.md` (Azure prep,
@@ -193,6 +211,16 @@ status: owner-sourced-from-own-profile-on-3010
   recorded on synthetic demo profiles (owner, 2026-11-02).
 
 ## Watch out
+
+- Experience reading (`experience-evidence.ts`) depends on how LinkedIn's
+  public page prints jobs ("<Company> Graphic <Title> <Company> <dates>
+  <length> <place>", FR "janv. 2016 - aujourd’hui · 8 ans 11 mois"). Only
+  three saved shift-476 texts had dated jobs; the new prompt has not run
+  live yet. If a live run shows other shapes, add them as test cases first.
+- "Present" on a page is when the search engine read it: a current job's
+  end is its shown length, not today (else years are overstated).
+- `Candidate.experienceShown` is new: carried by `candidateFromPayload`,
+  cleared by anonymization. Any other new Candidate field needs both.
 
 - Backup of :3010 before the wipe: `backups/aria-3010-before-wipe-20261204-1854.dump`
   (pg_dump -Fc as supabase_admin; gitignored, holds candidate PII and

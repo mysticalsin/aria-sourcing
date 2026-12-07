@@ -268,10 +268,11 @@ Owner: "source me from my LinkedIn profile, at most $5, the sourcing must be
 reliable". Campaign "Ingénieur DevOps Senior" (Lyon, hybrid, CDI) written
 from his public profile; 10 runs, $4.54 of Anthropic spend.
 
-- He was found by the **target company** search ("DevOps" Mantu Lyon), not
-  by "Title City" searches: those surface the same ~150 profiles of the
-  area whatever the variant; a rare company name ranks him. Hence
-  `JobAnalysis.targetCompanies` (searched first, never a filter).
+- He was found by a company search ("DevOps" Mantu Lyon), not by "Title
+  City" searches: those surface the same ~150 profiles of the area whatever
+  the variant. Target companies were added, then removed at the owner's
+  request (2026-12-07: "on va éviter de cibler par entreprise"); see
+  "Past experience" below for what replaced them.
 - His public page is titled "Name - Mantu" with no headline, like about half
   of LinkedIn results. Claude cites a passage showing the job when the
   result content has one (his post "plus de 10 ans en tant qu'ingénieur
@@ -289,6 +290,42 @@ from his public profile; 10 runs, $4.54 of Anthropic spend.
   100 were paid and dropped; a place regex backtracked exponentially; a
   styled-letter headline cut in half made the save fail (Postgres refuses
   lone surrogates); the page sidebar of other people was read as the person.
+
+### Past experience (2026-12-07)
+
+Owner: "look at the candidates' past experience too, to target the right
+ones". A public LinkedIn page lists every job with its dates, length and
+place ("Sopra Steria Graphic Ingénieur DevOps Sopra Steria Feb 2020 - Present
+4 years 11 months Lyon"; French page "janv. 2016 - aujourd’hui · 8 ans 11
+mois"). Claude now quotes, for each person, every experience entry that
+shows the job, current or past, and their own words about their years in
+it; `src/lib/sourcing/experience-evidence.ts` reads those quotes back.
+
+- **Role check** (`lead-relevance.ts`): a current job in the role confirms a
+  "Name - Company" page (no more "Role to verify"); a past job in the role
+  keeps the person with "Past role: <job, employer, dates>; the headline now
+  reads ..."; "10 ans en tant qu'ingénieur DevOps" confirms too. A current
+  internship is a student profile. An internship never counts as time in
+  the role.
+- **Fields**: `currentTitle`, `currentCompany` and the place ("Lyon (current
+  job)") from the current job when the page title has none;
+  `Candidate.experience` (drawer "Work history", jobs in the role first);
+  `Candidate.experienceShown` = years of experience and years in the role.
+  Those years are lower bounds (a result shows part of a page; "Present" is
+  when the engine read the page, so the page's own length is used), never
+  copied into `yearsExperience`.
+- **Score**: the experience dimension uses `experienceShown` when it settles
+  the band (at least the minimum, or past the ceiling); a shorter view stays
+  neutral (50), since the rest of the history is not shown.
+- **Searches**: two fixed searches on how people describe their past,
+  `"en tant qu'ingénieur DevOps" Lyon` and `"as a DevOps Engineer" Lyon`
+  (French title, English variant), in place of the company searches. With a
+  small budget they leave room for a rotating variant.
+- **Anonymization** now clears `experience`, `experienceShown`,
+  `education` and `languages` (employers and places are identifying; they
+  were kept before).
+- Not validated on a paid run yet: $0.46 of the owner's $5 was left, under
+  the cost of one run (~$0.45-0.49).
 
 ## 3. Signal-aware scoring
 
