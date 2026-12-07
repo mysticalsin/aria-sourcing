@@ -28,6 +28,7 @@ import {
 
 /* Human-readable labels for the scoring weight dimensions. */
 const WEIGHT_LABELS: Record<string, string> = {
+  role: "Role",
   skills: "Skills",
   experience: "Experience",
   companyStage: "Company stage",

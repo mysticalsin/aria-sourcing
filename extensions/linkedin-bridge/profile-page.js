@@ -43,17 +43,37 @@ export async function readOpenProfilePage() {
     await pause(300);
   }
   window.scrollTo(0, start);
-  // The top card (name, headline, place) as drawn; below it, LinkedIn puts
-  // the visible text of each block in aria-hidden spans (the screen-reader
-  // copy sits next to it), section headings included. When that markup is
-  // not there, the whole page as drawn.
-  const top = main.querySelector("section");
-  const topLines = top ? (top.innerText || "").split("\n") : [];
-  const spans = Array.from(main.querySelectorAll('span[aria-hidden="true"]'))
-    .filter((el) => !top || !top.contains(el))
-    .map((el) => el.innerText || el.textContent || "");
-  const lines = spans.length >= 20 ? [...topLines, ...spans] : (main.innerText || "").split("\n");
+  const textOf = (el) => el.innerText || el.textContent || "";
+  // The top card (name, headline, place) as drawn.
   const heading = main.querySelector("h1");
+  const top = (heading && heading.closest("section")) || main.querySelector("section");
+  // Each profile card holds an anchor (<div id="experience">) that names it
+  // whatever the page's language: ARIA reads the sections by these names,
+  // not by their headings (a real page did not match the headings, v0.4.0).
+  const NAMES = {
+    about: "About", experience: "Experience", education: "Education", skills: "Skills", languages: "Languages",
+    licenses_and_certifications: "Licenses & certifications", certifications: "Licenses & certifications",
+    volunteering_experience: "Volunteering", volunteer_experience: "Volunteering", projects: "Projects",
+    honors_and_awards: "Honors & awards", courses: "Courses", publications: "Publications",
+    recommendations: "Recommendations", interests: "Interests", content_collections: "Activity",
+    activity: "Activity", featured: "Featured", services: "Services", causes: "Causes",
+  };
+  const anchors = Object.keys(NAMES).map((id) => `#${id}`).join(",");
+  // A card's visible text: LinkedIn's aria-hidden spans (the screen-reader
+  // copy sits next to each), else the card as drawn.
+  const cardLines = (el) => {
+    const spans = Array.from(el.querySelectorAll('span[aria-hidden="true"]')).map(textOf);
+    return spans.length >= 2 ? spans : textOf(el).split("\n");
+  };
+  const structured = top ? textOf(top).split("\n") : [];
+  let named = 0;
+  for (const section of Array.from(main.querySelectorAll("section"))) {
+    if (section === top || (top && top.contains(section)) || (section.parentElement && section.parentElement.closest("section"))) continue;
+    const anchor = section.querySelector(anchors);
+    if (anchor) named += 1;
+    structured.push(anchor ? NAMES[anchor.id] : "Other section", ...cardLines(section));
+  }
+  const lines = named > 0 ? structured : textOf(main).split("\n");
   return {
     url: location.href,
     // "Show all experiences" opens /in/<id>/details/experience/: every job.

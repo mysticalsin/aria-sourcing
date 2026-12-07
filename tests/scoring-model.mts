@@ -51,7 +51,8 @@ const score = (c: Candidate, jd: JobAnalysis = brief) => scoreCandidate(c, jd, D
 const dim = (c: Candidate, key: string, jd: JobAnalysis = brief) => score(c, jd).breakdown.find((item) => item.key === key)!;
 
 test("a web profile we know little about sits in the middle, not under 40", () => {
-  const blank = score(webLead());
+  // No headline, no work history: the role is unknown too (model 3).
+  const blank = score(webLead({ currentTitle: "", experience: undefined }));
   assert.equal(blank.score, UNKNOWN_SCORE, "nothing known: neutral");
   for (const key of ["skills", "experience", "industry", "location"]) {
     assert.equal(dim(webLead(), key).score, UNKNOWN_SCORE);
@@ -127,8 +128,8 @@ test("a verified mismatch still scores low", () => {
 });
 
 test("stored candidates scored by the old model are rescored when the workspace loads", () => {
-  assert.equal(SCORING_MODEL, 2);
-  assert.equal(STATE_VERSION, 23);
+  assert.equal(SCORING_MODEL, 3);
+  assert.equal(STATE_VERSION, 24);
   const campaign = { ...seedCampaign, jobAnalysis: brief };
   const old = webLead({ id: "cand_old", campaignId: campaign.id, techStack: ["Python"], matchScore: 22, matchBreakdown: [], starRating: deriveStarRating(22, DEFAULT_STAR_THRESHOLDS) });
   const manualStar = { ...old, id: "cand_star", starRating: "A" as const };
@@ -194,4 +195,55 @@ test("years shown on the public profile count once they settle the band; a short
   assert.match(over.rationale, /above the 5-yr ceiling/);
   // A verified number always wins over what a page showed.
   assert.match(dim(webLead({ yearsExperience: 3, experienceShown: { years: 9 } }), "experience").rationale, /^3 yrs, 2 below the 5-yr minimum/);
+});
+
+test("role match: the headline, the current job, the person's words, a close job, a past one, another job, nothing shown", () => {
+  const devops: JobAnalysis = { ...brief, title: "Ingénieur DevOps Senior (H/F)", titleVariants: ["DevOps Engineer"], location: "Lyon", minYearsExperience: 10 };
+  const role = (c: Partial<Candidate>) => dim(webLead({ currentTitle: "", experience: undefined, recentActivity: "Found via web search.", ...c }), "role", devops);
+  assert.equal(role({ currentTitle: "Ingénieur DevOps chez Mantu" }).score, 95);
+  assert.equal(role({ experience: ["Ingénieur DevOps · Mantu · Jan 2020 – Present (4 yrs 11 mos) · Lyon"] }).score, 95);
+  assert.match(role({ experience: ["Ingénieur DevOps · Mantu · Jan 2020 – Present (4 yrs 11 mos) · Lyon"] }).rationale, /^Current job: Ingénieur DevOps · Mantu/);
+  assert.equal(role({ experience: ["In their words: \"10 ans en tant qu'ingénieur DevOps en France\""] }).score, 90);
+  assert.equal(role({ currentTitle: "SRE / Cloud DevOps" }).score, 75);
+  const year = new Date().getUTCFullYear();
+  assert.equal(role({ currentTitle: "Engineering Manager", experience: [`DevOps Engineer · Acme · Jan ${year - 4} – Dec ${year - 1} (3 yrs)`] }).score, 82);
+  assert.equal(role({ currentTitle: "Engineering Manager", experience: [`DevOps Engineer · Acme · Jan 2008 – Dec ${year - 12} (3 yrs)`] }).score, 50);
+  assert.equal(role({ currentTitle: "Chargée de recrutement IT" }).score, 25);
+  const unknown = role({ recentActivity: "Role to verify: the result does not show the job." });
+  assert.equal(unknown.score, UNKNOWN_SCORE);
+  assert.match(unknown.rationale, /role to verify/);
+  // A brief without a title does not score the role.
+  assert.equal(dim(webLead(), "role", { ...devops, title: "" }).weight, 0);
+});
+
+test("the owner's case: confirmed role and years now outrank the same profile with nothing shown", () => {
+  const devops: JobAnalysis = { ...brief, title: "Ingénieur DevOps Senior (H/F)", location: "Lyon", locationType: "Hybrid", minYearsExperience: 10,
+    requiredSkills: ["Kubernetes", "Terraform", "Docker", "CI/CD", "Linux"], niceToHaveSkills: ["Ansible"], industryExperience: [], companyStageTarget: [] };
+  // What the search found in shift 477: his own words only.
+  const searched = webLead({ experience: ["In their words: \"10 ans en tant qu'ingénieur DevOps en France\""], experienceShown: { years: 10, inRole: 10 } });
+  // What the extension reads on his signed-in page.
+  const fullPage = webLead({ currentTitle: "Ingénieur DevOps", location: "Lyon, Auvergne-Rhône-Alpes, France", techStack: ["Kubernetes", "Terraform", "Docker"],
+    experience: ["Ingénieur DevOps · Mantu · Jan 2016 – Present (10 yrs 11 mos) · Lyon"], experienceShown: { years: 10.9, inRole: 10.9, complete: true } });
+  const nothing = webLead({ recentActivity: "Role to verify: the result does not show the job." });
+  const [a, b, c] = [score(searched, devops).score, score(fullPage, devops).score, score(nothing, devops).score];
+  assert.ok(a >= 70, `search result: ${a}`);
+  assert.ok(b >= 85, `full page: ${b}`);
+  assert.equal(c, UNKNOWN_SCORE);
+});
+
+test("a complete work history settles the band below the minimum too; a partial one stays neutral", () => {
+  const partial = dim(webLead({ experienceShown: { years: 2 } }), "experience");
+  assert.equal(partial.score, UNKNOWN_SCORE);
+  const complete = dim(webLead({ experienceShown: { years: 2, complete: true } }), "experience");
+  assert.ok(complete.score < 30, String(complete.score));
+  assert.match(complete.rationale, /2 yrs of experience in the full work history \(full work history\): 3 below the 5-yr minimum/);
+});
+
+test("weights saved before the role dimension take its default, and loading the workspace adds it", () => {
+  const { role: _role, ...old } = DEFAULT_SCORING_WEIGHTS;
+  const c = webLead({ currentTitle: brief.title });
+  assert.equal(scoreCandidate(c, brief, old as typeof DEFAULT_SCORING_WEIGHTS).score, score(c).score);
+  const campaign = { ...seedCampaign, jobAnalysis: brief, scoringWeights: old as typeof DEFAULT_SCORING_WEIGHTS };
+  const loaded = normalizeWorkspaceState({ ...seed, version: 23, campaigns: [campaign], candidates: [] });
+  assert.equal(loaded.campaigns[0]!.scoringWeights.role, DEFAULT_SCORING_WEIGHTS.role);
 });

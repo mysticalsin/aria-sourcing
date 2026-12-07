@@ -6,6 +6,7 @@ import type {
 } from "./types";
 import { clamp, round } from "./utils";
 import { skillsObservedIn } from "./sourcing/skill-evidence";
+import { roleMatch } from "./sourcing/lead-relevance";
 import { geoTargetForJob, locationVerdict } from "./geo/target";
 import {
   candidateIsFarFromEurope,
@@ -22,15 +23,17 @@ export {
 } from "./geo-europe";
 
 export const DEFAULT_SCORING_WEIGHTS: ScoringWeights = {
-  skills: 34,
-  experience: 22,
-  companyStage: 12,
-  industry: 12,
+  role: 24,
+  skills: 28,
+  experience: 16,
+  companyStage: 8,
+  industry: 8,
   location: 10,
-  activity: 10,
+  activity: 6,
 };
 
 const DIMENSION_LABELS: Record<keyof ScoringWeights, string> = {
+  role: "Role match",
   skills: "Skills match",
   experience: "Experience fit",
   companyStage: "Company-stage fit",
@@ -44,13 +47,18 @@ const DIMENSION_LABELS: Record<keyof ScoringWeights, string> = {
  * the workspace loads (store/migrations.ts). Model 2 (2026-11-25): a criterion
  * the profile does not show yet counts as neutral (50) instead of a near-fail
  * (30), and a skill not seen in a public snippet is unknown, not missing.
+ * Model 3 (2026-12-07, owner: "why 65 on a job that fits me"): a "Role match"
+ * dimension (headline, current and past jobs, own words), and a complete
+ * work history (read in the recruiter's browser) settles the experience band
+ * even below the minimum.
  */
-export const SCORING_MODEL = 2;
+export const SCORING_MODEL = 3;
 
 /** A requested criterion the profile does not show yet: neither a match nor a
  *  mismatch. A verified mismatch scores low on its own. */
 export const UNKNOWN_SCORE = 50;
 const SCORE_DIMENSIONS: (keyof ScoringWeights)[] = [
+  "role",
   "skills",
   "experience",
   "companyStage",
@@ -103,6 +111,52 @@ function locationMatchesRegion(location: string, region: string): boolean {
     .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
     .replace(/\s+/g, "\\s+");
   return Boolean(escaped) && new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, "i").test(loc);
+}
+
+/* ---- Role ------------------------------------------------------------------- */
+// Does the person do the job the brief describes? Read from what the profile
+// shows: the headline, the work history (a job "– Present" is the current
+// one) and the person's own words. A past job in the role counts less the
+// longer ago it ended. Nothing shown ("Role to verify"): unknown, neutral.
+
+interface JobLine { title: string; current: boolean; endYear: number | null; line: string }
+
+/** Work-history lines: "Title · Employer · Jan 2020 – Present (4 yrs) · Lyon"
+ *  (experienceLine) or an enrichment provider's "Title @ Employer (dates)". */
+function historyJobs(c: Candidate): JobLine[] {
+  return (c.experience ?? [])
+    .filter((line) => !line.startsWith("In their words:"))
+    .map((line) => {
+      const title = line.split(" · ")[0]!.split(" @ ")[0]!.trim();
+      const current = /\b(?:present|aujourd['’]hui|current|now|en cours)\b/i.test(line);
+      const years = [...line.matchAll(/\b(?:19|20)\d{2}\b/g)].map((m) => Number(m[0]));
+      return { title, current, endYear: current || !years.length ? null : Math.max(...years), line };
+    });
+}
+
+function scoreRole(c: Candidate, jd: JobAnalysis, now: Date = new Date()): DimensionResult {
+  if (!jd.title.trim()) return { score: 0, rationale: "No job title in the brief.", state: "not_applicable" };
+  const headline = c.currentTitle.trim();
+  const jobs = historyJobs(c);
+  const match = (text: string) => roleMatch(text, jd);
+  if (headline && match(headline) === "full") return { score: 95, rationale: `Does the job now: "${headline}".`, state: "scored" };
+  const current = jobs.find((job) => job.current && match(job.title) === "full");
+  if (current) return { score: 95, rationale: `Current job: ${current.line}.`, state: "scored" };
+  const words = (c.experience ?? []).find((line) => line.startsWith("In their words:") && match(line) === "full");
+  if (words) return { score: 90, rationale: `${words}.`, state: "scored" };
+  const close = (headline && match(headline) === "close" ? headline : "") || jobs.find((job) => job.current && match(job.title) === "close")?.title;
+  if (close) return { score: 75, rationale: `A close job now: "${close}".`, state: "scored" };
+  const past = jobs.filter((job) => !job.current && match(job.title) === "full").sort((a, b) => (b.endYear ?? 0) - (a.endYear ?? 0))[0];
+  if (past) {
+    const ago = past.endYear === null ? null : now.getUTCFullYear() - past.endYear;
+    const score = ago === null ? 70 : ago <= 2 ? 82 : ago <= 5 ? 72 : ago <= 10 ? 60 : 50;
+    return { score, rationale: `Past job in the role: ${past.line}${headline ? `; now "${headline}"` : ""}.`, state: "scored" };
+  }
+  const now_job = headline || jobs.find((job) => job.current)?.title;
+  if (now_job && !c.recentActivity.startsWith("Role to verify")) {
+    return { score: 25, rationale: `The profile shows another job: "${now_job}".`, state: "scored" };
+  }
+  return { score: UNKNOWN_SCORE, rationale: "The profile does not show the job yet: role to verify. Counts as neutral (50).", state: "unknown" };
 }
 
 /* ---- Skills ------------------------------------------------------------------ */
@@ -186,21 +240,24 @@ function scoreSkills(c: Candidate, jd: JobAnalysis): DimensionResult {
 
 /* ---- Other dimensions (all return 0-100) ------------------------------------ */
 
-/** Years the public profile showed (a lower bound, Candidate.experienceShown)
- *  that settle the band: at least the minimum, or past the ceiling. A lower
- *  bound under the minimum settles nothing: the page showed part of the
- *  history. */
+/** Years the profile showed (Candidate.experienceShown) that settle the
+ *  band: at least the minimum, or past the ceiling. Under the minimum, only
+ *  a complete history settles it (read in the recruiter's browser): a
+ *  search result shows part of a profile. */
 function shownExperienceSettles(c: Candidate, jd: JobAnalysis): boolean {
   const shown = c.experienceShown?.years;
   if (c.yearsExperience != null || shown == null || !(shown > 0)) return false;
   if (jd.maxYearsExperience != null && shown > jd.maxYearsExperience) return true;
-  return jd.minYearsExperience != null && shown >= jd.minYearsExperience;
+  if (jd.minYearsExperience != null && shown >= jd.minYearsExperience) return true;
+  return Boolean(c.experienceShown?.complete) && jd.minYearsExperience != null;
 }
 
 function shownExperienceText(c: Candidate): string {
   const shown = c.experienceShown!;
   const inRole = shown.inRole && shown.inRole < shown.years ? `, ${shown.inRole} in the role` : "";
-  return `At least ${shown.years} yrs of experience on the public profile${inRole}`;
+  return shown.complete
+    ? `${shown.years} yrs of experience in the full work history${inRole}`
+    : `At least ${shown.years} yrs of experience on the public profile${inRole}`;
 }
 
 function scoreExperience(c: Candidate, jd: JobAnalysis): { score: number; rationale: string } {
@@ -210,7 +267,12 @@ function scoreExperience(c: Candidate, jd: JobAnalysis): { score: number; ration
     if (max != null && shown > max) {
       return { score: clamp(90 - (shown - max) * 7, 55, 90), rationale: `${shownExperienceText(c)}: above the ${max}-yr ceiling (possible over-level).` };
     }
-    return { score: 94, rationale: `${shownExperienceText(c)}: meets the ${jd.minYearsExperience}-yr minimum.` };
+    const min = jd.minYearsExperience;
+    if (min != null && shown < min) {
+      const gap = round(min - shown, 1);
+      return { score: clamp(72 - gap * 16, 8, 72), rationale: `${shownExperienceText(c)} (full work history): ${gap} below the ${min}-yr minimum.` };
+    }
+    return { score: 94, rationale: `${shownExperienceText(c)}: meets the ${min}-yr minimum.` };
   }
   const yrs = c.yearsExperience;
   if (yrs == null) {
@@ -384,10 +446,14 @@ function scoreActivity(c: Candidate): { score: number; rationale: string } {
 }
 
 function effectiveWeight(weights: ScoringWeights, dim: keyof ScoringWeights): number {
-  return Number.isFinite(weights[dim]) ? Math.max(0, weights[dim]) : 0;
+  // Weights saved before a dimension existed (model 3 "role") take its default.
+  const value = (weights as Partial<ScoringWeights>)[dim];
+  if (value === undefined) return DEFAULT_SCORING_WEIGHTS[dim];
+  return Number.isFinite(value) ? Math.max(0, value) : 0;
 }
 
 function classifyDimensions(candidate: Candidate, jd: JobAnalysis): Record<keyof ScoringWeights, DimensionResult> {
+  const role = scoreRole(candidate, jd);
   const skills = scoreSkills(candidate, jd);
   const experience = scoreExperience(candidate, jd);
   const companyStage = scoreCompanyStage(candidate, jd);
@@ -400,6 +466,7 @@ function classifyDimensions(candidate: Candidate, jd: JobAnalysis): Record<keyof
   const candidateHasLocation = Boolean(candidate.location.trim() || candidate.timezone.trim());
 
   return {
+    role,
     skills,
     experience: {
       ...experience,

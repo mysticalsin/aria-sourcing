@@ -14,7 +14,7 @@ import { effectiveWeights } from "@/lib/skills";
 import { makeActivity, recomputeMetrics, withActivity } from "@/lib/store/workspace-transitions";
 import { clip, genId, initialsFrom, wellFormed, wellFormedDeep } from "@/lib/utils";
 import { campaignAllowsManualCandidateIntake } from "./campaign-lifecycle";
-import { experienceLine, readDates, readYearsClaims, type ExperienceEntry, type YearsClaim } from "./experience-evidence";
+import { experienceLine, isDegreeOrSchool, readDates, readYearsClaims, type ExperienceEntry, type YearsClaim } from "./experience-evidence";
 import { roleHistory } from "./lead-relevance";
 import { skillsObservedIn } from "./skill-evidence";
 import { looksLikeJobTitle, looksLikeLocation } from "./web-leads";
@@ -42,6 +42,11 @@ export interface ReadProfile {
   text: string;
   /** "Show all 14 experiences": the page lists only part of the jobs. */
   moreJobs: number | null;
+  /** Every job of the person is in `jobs` (the details page, or a profile
+   *  page that lists them all). */
+  complete: boolean;
+  /** What was read, without the content: shown when a page reads badly. */
+  read: { lines: number; sections: string[]; jobs: number; headline: boolean; place: boolean };
 }
 
 export const MAX_PAGE_LINES = 1500;
@@ -56,7 +61,11 @@ export function pageLines(lines: readonly unknown[]): string[] {
   const out: string[] = [];
   for (const raw of lines) {
     if (typeof raw !== "string") continue;
-    const line = clip(wellFormed(raw).replace(/\s+/g, " ").trim(), 600);
+    let line = clip(wellFormed(raw).replace(/\s+/g, " ").trim(), 600);
+    // Drawn text can glue the visible copy to the screen-reader one:
+    // "Ingénieur DevOpsIngénieur DevOps".
+    const half = line.length / 2;
+    if (line.length >= 4 && Number.isInteger(half) && line.slice(0, half) === line.slice(half)) line = line.slice(0, half).trim();
     if (!line || NOISE.test(line) || out[out.length - 1] === line) continue;
     out.push(line);
     if (out.length >= MAX_PAGE_LINES) break;
@@ -72,7 +81,7 @@ const HEADERS: [RegExp, Section][] = [
   [/^(?:experience|expérience)$/i, "experience"],
   [/^(?:education|formation)$/i, "education"],
   [/^(?:skills|compétences)$/i, "skills"],
-  [/^(?:licenses & certifications|licences et certifications|certifications|languages|langues|recommendations|recommandations|interests|centres d['’]intérêt|volunteering|volunteer experience|bénévolat|projects|projets|honors & awards|distinctions(?: et prix)?|courses|cours|publications|featured|sélection|services|people also viewed|autres profils consultés|people you may know|vous connaissez peut-être|more profiles for you|plus de profils pour vous|explore premium profiles|analytics|statistiques|causes)$/i, "other"],
+  [/^(?:licenses & certifications|licences et certifications|certifications|languages|langues|recommendations|recommandations|interests|centres d['’]intérêt|volunteering|volunteer experience|bénévolat|projects|projets|honors & awards|distinctions(?: et prix)?|courses|cours|publications|featured|sélection|services|people also viewed|autres profils consultés|people you may know|vous connaissez peut-être|more profiles for you|plus de profils pour vous|explore premium profiles|analytics|statistiques|causes|other section)$/i, "other"],
 ];
 
 function sections(lines: string[]): Record<Section, string[]> {
@@ -173,16 +182,27 @@ export function readProfilePage(page: ProfilePage, now: Date = new Date()): Read
     const jobLines = lines.filter((line) => !HEADERS.some(([pattern]) => pattern.test(line)));
     const jobs = jobsFromLines(jobLines, now);
     const name = clip(wellFormed(page.name ?? "").replace(/\s+/g, " ").trim() || fromTitle, 160);
-    return { name, headline: "", location: "", jobs, yearsClaims: [], text: jobLines.join(" · "), moreJobs: null };
+    return {
+      name, headline: "", location: "", jobs, yearsClaims: [], text: jobLines.join(" · "), moreJobs: null,
+      complete: jobs.length > 0,
+      read: { lines: lines.length, sections: ["experience"], jobs: jobs.length, headline: false, place: false },
+    };
   }
   const parts = sections(lines);
+  const found = (Object.keys(parts) as Section[]).filter((key) => key !== "top" && parts[key].length > 0);
   const name = clip(wellFormed(page.name ?? "").replace(/\s+/g, " ").trim() || fromTitle || parts.top[0] || "", 160);
   const top = parts.top;
-  const nameAt = top.findIndex((line) => line === name);
+  const nameAt = top.findIndex((line) => line.toLowerCase() === name.toLowerCase());
   const afterName = nameAt >= 0 ? top.slice(nameAt + 1) : top;
   const location = afterName.map(placeOf).find(Boolean) ?? "";
-  const headline = afterName.find((line) => !placeOf(line) && line.length <= 220 && !/^\d/.test(line)) ?? "";
-  const jobs = jobsFromLines(parts.experience, now);
+  const headline = afterName.find((line) => !placeOf(line) && line.length <= 220 && !/^\d/.test(line) && line.toLowerCase() !== name.toLowerCase()) ?? "";
+  // No Experience section found (a page drawn without LinkedIn's usual
+  // markup): the dated lines of the whole page but the education section,
+  // schools and degrees left out.
+  const jobs = parts.experience.length
+    ? jobsFromLines(parts.experience, now)
+    : jobsFromLines([...parts.top, ...parts.about, ...parts.activity, ...parts.other], now)
+      .filter((job) => !isDegreeOrSchool(job.title) && !isDegreeOrSchool(job.company ?? ""));
   const own = [...parts.about, ...parts.activity].join(" · ");
   return {
     name,
@@ -192,11 +212,13 @@ export function readProfilePage(page: ProfilePage, now: Date = new Date()): Read
     yearsClaims: readYearsClaims(own),
     text: [headline, ...parts.about, ...parts.experience, ...parts.skills].join(" · "),
     moreJobs,
+    complete: jobs.length > 0 && (moreJobs === null || moreJobs <= jobs.length),
+    read: { lines: lines.length, sections: found, jobs: jobs.length, headline: Boolean(headline), place: Boolean(location) },
   };
 }
 
 export type ClipOutcome =
-  | { status: "added" | "updated"; candidateId: string; name: string; note?: string }
+  | { status: "added" | "updated"; candidateId: string; name: string; note?: string; read?: ReadProfile["read"] }
   | { status: "elsewhere"; candidateId: string; name: string; campaignTitle: string }
   | { status: "refused"; reason: string };
 
@@ -221,7 +243,7 @@ function pageFields(profile: ReadProfile, jd: Parameters<typeof roleHistory>[1],
     location: profile.location,
     techStack: skillsObservedIn(profile.text, skills),
     ...(lines.length ? { experience: lines.slice(0, 24) } : {}),
-    ...(history.total ? { experienceShown: { years: history.total, ...(history.inRole ? { inRole: history.inRole } : {}) } } : {}),
+    ...(history.total ? { experienceShown: { years: history.total, ...(history.inRole ? { inRole: history.inRole } : {}), ...(profile.complete ? { complete: true } : {}) } } : {}),
     recentActivity: `Profile read on LinkedIn in the recruiter's browser on ${date} (full page).`,
   };
 }
@@ -265,8 +287,10 @@ export function clipProfileIntoState(state: WorkspaceState, input: ClipInput): {
     const ownWords = (known.experience ?? []).filter((line) => line.startsWith("In their words:"));
     const experience = fields.experience ? [...new Set([...fields.experience, ...ownWords])] : known.experience;
     const shown = [known.experienceShown, fields.experienceShown].filter((x): x is NonNullable<typeof x> => Boolean(x));
+    // The larger years stay; a complete history read once stays complete.
+    const inRole = Math.max(0, ...shown.map((x) => x.inRole ?? 0));
     const experienceShown = shown.length
-      ? { years: Math.max(...shown.map((x) => x.years)), ...(shown.some((x) => x.inRole) ? { inRole: Math.max(...shown.map((x) => x.inRole ?? 0)) } : {}) }
+      ? { years: Math.max(...shown.map((x) => x.years)), ...(inRole ? { inRole } : {}), ...(shown.some((x) => x.complete) ? { complete: true } : {}) }
       : undefined;
     const next: Candidate = {
       ...known,
@@ -288,7 +312,7 @@ export function clipProfileIntoState(state: WorkspaceState, input: ClipInput): {
       type: "sourcing", title: `Updated ${known.name} from LinkedIn`, notes: "Read from the LinkedIn page the recruiter had open (browser extension).",
       outcome: "1 updated", campaignId: campaign.id, linkedEntityType: "candidate", linkedEntityId: known.id,
     }), campaign.id);
-    return { state: after, outcome: { status: "updated", candidateId: known.id, name: known.name, ...(note ? { note } : {}) } };
+    return { state: after, outcome: { status: "updated", candidateId: known.id, name: known.name, ...(note ? { note } : {}), read: profile.read } };
   }
 
   const at = now.toISOString();
@@ -338,5 +362,5 @@ export function clipProfileIntoState(state: WorkspaceState, input: ClipInput): {
     type: "sourcing", title: `Added ${candidate.name} from LinkedIn`, notes: "Read from the LinkedIn page the recruiter had open (browser extension).",
     outcome: "1 accepted", campaignId: campaign.id, linkedEntityType: "candidate", linkedEntityId: candidate.id,
   }), campaign.id);
-  return { state: after, outcome: { status: "added", candidateId: candidate.id, name: candidate.name, ...(note ? { note } : {}) } };
+  return { state: after, outcome: { status: "added", candidateId: candidate.id, name: candidate.name, ...(note ? { note } : {}), read: profile.read } };
 }

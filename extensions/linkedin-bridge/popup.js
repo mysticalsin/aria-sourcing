@@ -193,7 +193,12 @@ $("clip-add").addEventListener("click", async () => {
   const outcome = answer && answer.ok ? answer.outcome : null;
   if (!outcome) return showClipResult((answer && answer.error) || "ARIA did not answer.", true);
   clipCampaignId = campaignId;
-  const note = outcome.note ? ` ${outcome.note}` : "";
+  const read = outcome.read;
+  // A page read without its jobs: say what was read (counts only), so the
+  // reason can be found.
+  const note = read && read.jobs === 0
+    ? ` No job with dates was found on the page (${read.lines} lines read; sections: ${read.sections.join(", ") || "none"}). Scroll to Experience and try again, or open "Show all experiences".`
+    : outcome.note ? ` ${outcome.note}` : "";
   if (outcome.status === "added") showClipResult(`${outcome.name} added, with the work history shown on the page.${note}`, false, true);
   else if (outcome.status === "updated") showClipResult(`${outcome.name} was already in this campaign: profile completed from this page.${note}`, false, true);
   else if (outcome.status === "elsewhere") showClipResult(`${outcome.name} is already in “${outcome.campaignTitle}”: not added twice.`, true);

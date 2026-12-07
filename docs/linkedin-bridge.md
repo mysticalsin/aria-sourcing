@@ -90,9 +90,17 @@ to ARIA** (folded; the person's name in its header). Opened: a campaign
 consent, recorded as the operator's choice) and **Add to campaign**.
 
 - The click reads the page already open in that tab: it scrolls once so the
-  lazy sections are drawn, then takes the top card as drawn and the visible
-  text of the other sections (LinkedIn's `aria-hidden` spans), in order. No
-  request to LinkedIn; nothing runs without the click.
+  lazy sections are drawn, then takes the top card as drawn and each card
+  named by its anchor (`#experience`, `#education`, `#about`, `#skills`...,
+  whatever the page's language), its visible text from LinkedIn's
+  `aria-hidden` spans. A page without those anchors is read as drawn; ARIA
+  then takes the dated lines of the whole page (schools and degrees left
+  out) and repairs text glued to its screen-reader copy. No request to
+  LinkedIn; nothing runs without the click.
+- v0.4.0/0.4.1 read the first real page (a French one) with its name and
+  place only: the section headings did not match. v0.4.2 reads sections by
+  anchor, and the popup says what was read (lines, sections, jobs; counts
+  only) when no job is found.
 - `POST /api/linkedin/bridge/clip` (pairing token, `requireBridgeExtension`,
   20 a minute): `{action: "campaigns"}` lists the campaigns;
   `{action: "add", campaignId, lawfulBasis, page: {url, name, title, lines}}`

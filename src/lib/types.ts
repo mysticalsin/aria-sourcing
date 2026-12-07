@@ -243,6 +243,8 @@ export interface GithubQuery {
 /* ---- Scoring ------------------------------------------------------------- */
 
 export interface ScoringWeights {
+  /** Does the person do the job: headline, current and past jobs (model 3). */
+  role: number;
   skills: number;
   experience: number;
   companyStage: number;
@@ -417,8 +419,10 @@ export interface Candidate {
    *  professional experience (dated jobs but internships, or "15 ans
    *  d'expérience"), `inRole` of them in the campaign's role. Lower bounds,
    *  since a search result shows part of a profile; never copied into
-   *  `yearsExperience`, which a recruiter verifies (scoring.ts). */
-  experienceShown?: { years: number; inRole?: number };
+   *  `yearsExperience`, which a recruiter verifies (scoring.ts). `complete`:
+   *  the whole work history was read (the profile in the recruiter's
+   *  browser), so the years are the person's, not a lower bound. */
+  experienceShown?: { years: number; inRole?: number; complete?: boolean };
   companyStageExperience: CompanyStage[];
   industryExperience: string[];
   recentActivity: string;

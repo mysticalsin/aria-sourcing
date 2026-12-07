@@ -188,3 +188,37 @@ test("\"Show all experiences\": the profile page says how many jobs it hides, th
   assert.equal(updated.location, known.location, "a page without a place keeps the known one");
   assert.equal(updated.currentTitle, known.currentTitle);
 });
+
+test("a page drawn without LinkedIn's usual markup still gives its jobs; the read is summarised without content", () => {
+  // The whole page as drawn: no section names, the visible text glued to
+  // the screen-reader copy.
+  const drawn = [
+    "Tony Fixture", "Ingénieur Cloud chez Beta", "Montréal, Québec, Canada · Coordonnées",
+    "Ingénieur CloudIngénieur Cloud", "Beta · CDI", "janv. 2021 - aujourd’hui · 4 ans 2 mois",
+    "Administrateur systèmes", "Gamma · CDI", "sept. 2015 - déc. 2020 · 5 ans 4 mois",
+    "Isitech", "Master, Informatique", "2013 - 2015",
+  ];
+  const profile = readProfilePage({ url: "https://www.linkedin.com/in/tony-fixture", name: "Tony Fixture", lines: drawn }, NOW);
+  assert.equal(profile.headline, "Ingénieur Cloud chez Beta");
+  assert.equal(profile.location, "Montréal, Québec, Canada");
+  assert.deepEqual(profile.jobs.map((j) => [j.title, j.company]), [["Ingénieur Cloud", "Beta"], ["Administrateur systèmes", "Gamma"]]);
+  assert.equal(profile.complete, true);
+  assert.deepEqual(profile.read, { lines: 12, sections: [], jobs: 2, headline: true, place: true });
+  // The page of PAGE says it hides jobs: not complete.
+  const partial = readProfilePage({ ...page, lines: PAGE.map((l) => (l === "Show all 5 experiences" ? "Show all 9 experiences" : l)) }, NOW);
+  assert.equal(partial.complete, false);
+  // "Show all 4 experiences" and the 4 jobs read: complete.
+  assert.equal(readProfilePage({ ...page, lines: PAGE.map((l) => (l === "Show all 5 experiences" ? "Show all 4 experiences" : l)) }, NOW).complete, true);
+  assert.deepEqual(partial.read.sections.sort(), ["about", "activity", "education", "experience", "other", "skills"]);
+});
+
+test("a full work history read in the browser is marked complete, so the score uses it below the minimum too", () => {
+  const { state, campaignId } = devopsState();
+  const all = { ...page, lines: PAGE.filter((l) => l !== "Show all 5 experiences") };
+  const added = clipProfileIntoState(state, { campaignId, page: all, lawfulBasis: "consent", now: NOW }).state!.candidates[0]!;
+  assert.equal(added.experienceShown!.complete, true, "no \"Show all\" link: every job is on the page");
+  const partial = clipProfileIntoState(devopsState().state, { campaignId, page, lawfulBasis: "consent", now: NOW }).state!.candidates[0]!;
+  assert.equal(partial.experienceShown!.complete, undefined, "\"Show all 5 experiences\": part of the history");
+  assert.equal(added.matchBreakdown.find((b) => b.key === "role")!.score, 95);
+  assert.ok(added.matchScore >= 80, `score ${added.matchScore}`);
+});

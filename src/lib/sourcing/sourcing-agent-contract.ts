@@ -15,6 +15,7 @@ import {
   type SystemSettings,
 } from "@/lib/types";
 import { initialsFrom } from "@/lib/utils";
+import { DEFAULT_SCORING_WEIGHTS } from "@/lib/scoring";
 import { jobSeekingField } from "@/lib/sourcing/job-seeking";
 
 export const SOURCING_AGENT_PROVIDERS = [
@@ -72,6 +73,8 @@ const JobAnalysisSchema = z
 
 const ScoringWeightsSchema = z
   .object({
+    // Optional: weights saved before scoring model 3 have no "role".
+    role: z.number().finite().min(0).max(100).optional(),
     skills: z.number().finite().min(0).max(100),
     experience: z.number().finite().min(0).max(100),
     companyStage: z.number().finite().min(0).max(100),
@@ -263,7 +266,7 @@ export function projectSourcingAgentWorkspace(
     id: projected.id,
     status: projected.status,
     jobAnalysis: projected.jobAnalysis,
-    scoringWeights: projected.scoringWeights,
+    scoringWeights: { ...projected.scoringWeights, role: projected.scoringWeights.role ?? DEFAULT_SCORING_WEIGHTS.role },
     sourcingStrategy: {
       excludedCompanies: [...projected.sourcingStrategy.excludedCompanies],
       githubQueries: projected.sourcingStrategy.githubQueries.map((query) => ({ ...query })),
@@ -283,7 +286,7 @@ export function projectSourcingAgentWorkspace(
 
 const MatchBreakdownSchema = z
   .object({
-    key: z.enum(["skills", "experience", "companyStage", "industry", "location", "activity"]),
+    key: z.enum(["role", "skills", "experience", "companyStage", "industry", "location", "activity"]),
     label: bounded(100),
     score: z.number().finite().min(0).max(100),
     weight: z.number().finite().min(0).max(1),
@@ -306,7 +309,7 @@ export const SourcingAgentCandidateDtoSchema = z
     sourcePlatform: z.enum(["GitHub", "LinkedIn", "Stack Overflow", "Dribbble", "Behance"]),
     sourceQuery: bounded(500),
     matchScore: z.number().finite().min(0).max(100),
-    matchBreakdown: z.array(MatchBreakdownSchema).max(6),
+    matchBreakdown: z.array(MatchBreakdownSchema).max(7),
     techStack: boundedArray(100, 100),
     recentActivity: bounded(1_000),
     createdAt: z.string().datetime(),

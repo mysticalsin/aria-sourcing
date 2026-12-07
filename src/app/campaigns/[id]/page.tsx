@@ -40,6 +40,7 @@ import { AddCandidateButton } from "@/components/candidates/add-candidate-dialog
 import { CampaignSourcingPanel } from "@/components/run/campaign-sourcing-panel";
 import { SearchAreaFields } from "@/components/campaigns/search-area-fields";
 import { geoTargetForJob } from "@/lib/geo/target";
+import { DEFAULT_SCORING_WEIGHTS } from "@/lib/scoring";
 import { BriefInsightsCard, useDismissedInsights } from "@/components/campaigns/brief-insights-card";
 import { briefInsights } from "@/lib/needs/brief-insights";
 import { deriveValidationWarnings } from "@/lib/ai/intake";
@@ -174,6 +175,7 @@ const SEVERITY_TONE: Record<ValidationWarning["severity"], Tone> = {
 };
 
 const WEIGHT_LABELS: Record<keyof ScoringWeights, string> = {
+  role: "Role match",
   skills: "Skills match",
   experience: "Experience fit",
   companyStage: "Company-stage fit",
@@ -346,9 +348,10 @@ function WeightsEditForm({
   onSave: (patch: ScoringWeights) => void;
   onCancel: () => void;
 }) {
+  // Every dimension, a weight saved before it existed shown at its default.
   const [draft, setDraft] = React.useState<Record<keyof ScoringWeights, string>>(
     Object.fromEntries(
-      (Object.keys(weights) as (keyof ScoringWeights)[]).map((k) => [k, String(weights[k])]),
+      (Object.keys(WEIGHT_LABELS) as (keyof ScoringWeights)[]).map((k) => [k, String(weights[k] ?? DEFAULT_SCORING_WEIGHTS[k])]),
     ) as Record<keyof ScoringWeights, string>,
   );
 

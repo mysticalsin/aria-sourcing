@@ -143,7 +143,7 @@ test("the autopilot contacts job seekers first, never below its minimum score", 
 });
 
 test("stored candidates get their signal once, and erasure removes it", () => {
-  assert.equal(STATE_VERSION, 23);
+  assert.ok(STATE_VERSION >= 23);
   const stored = { ...cand("old", 60), jobSeeking: undefined, currentTitle: "Data Engineer | #OpenToWork", recentActivity: "" };
   const untouched = { ...cand("plain", 60), jobSeeking: undefined, currentTitle: "Data Engineer", recentActivity: "Builds Spark jobs" };
   const loaded = normalizeWorkspaceState({ ...structuredClone(seed), version: 22, campaigns: [campaign], candidates: [stored, untouched] });

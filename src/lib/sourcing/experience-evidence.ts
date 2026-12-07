@@ -70,6 +70,11 @@ const JOB_SECTIONS = new Set(["Experience", "Expérience", "Experiences", "Expé
  *  Master" is a job (live run, shift 477). */
 const DEGREE = /^(?:master|mast[èe]re|licence|bachelor|dipl[ôo]m\p{L}*|bts|dut|msc|mba|phd|doctorat|baccalaur[ée]at)(?![\p{L}])|(?<![\p{L}])(?:degree|[ée]cole|school|universit\p{L}*|lyc[ée]e|bootcamp)(?![\p{L}])/iu;
 
+/** A degree or a school ("Master, Informatique", "Université Lyon 1"). */
+export function isDegreeOrSchool(text: string): boolean {
+  return DEGREE.test(text.trim());
+}
+
 function fold(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }

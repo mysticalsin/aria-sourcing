@@ -58,7 +58,7 @@ for (const c of cands) {
   }
   scoredCount++;
   ok(`score in [0,100] for ${c.id}`, res.score >= 0 && res.score <= 100);
-  ok(`breakdown has 6 dimensions for ${c.id}`, res.breakdown.length === 6);
+  ok(`breakdown has 7 dimensions for ${c.id}`, res.breakdown.length === 7);
 
   let contribSum = 0;
   let allDimsOk = true;
@@ -150,6 +150,8 @@ ok(
 
 const skillsOnlyJd: JobAnalysis = {
   ...signalAwareJd,
+  // No title: the role match (scoring model 3) is not scored either.
+  title: "",
   requiredSkills: ["typescript", "react", "node", "postgres"],
   niceToHaveSkills: ["next"],
   minYearsExperience: null,
@@ -211,6 +213,7 @@ const degenerateZeroApplicable = scoreCandidate(
   },
   signalAwareJd,
   {
+    role: 0,
     skills: 0,
     experience: 0,
     companyStage: 10,

@@ -368,8 +368,30 @@ it; `src/lib/sourcing/experience-evidence.ts` reads those quotes back.
 
 ## 3. Signal-aware scoring
 
-`src/lib/scoring.ts` is the deterministic scorer: one /100 composite of six
+`src/lib/scoring.ts` is the deterministic scorer: one /100 composite of seven
 weighted dimensions, with a per-dimension `rationale` the drawer shows.
+
+**Model 3 (2026-12-07).** Owner: "why 65 on a job that fits me?" His
+breakdown: skills unknown (50, 51 % of the weight), experience 94 (33 %),
+location unknown (50, 15 %). Nothing measured whether the person does the
+job at all. Model 3:
+
+- **Role match** (new, default weight 24 of 100; defaults now role 24,
+  skills 28, experience 16, company stage 8, industry 8, location 10,
+  activity 6): the headline names the role (or an approved variant) 95; a
+  current job in the work history names it 95; the person's own words
+  ("10 ans en tant qu'ingénieur DevOps") 90; a close job now (the trade word
+  without the rest: "SRE / Cloud DevOps") 75; a past job in the role 82 /
+  72 / 60 / 50 as it ended within 2 / 5 / 10 years or longer ago; another job
+  25; nothing shown ("Role to verify") unknown, 50.
+- A **complete work history** (`experienceShown.complete`: the profile read
+  in the recruiter's browser lists every job) settles the experience band
+  below the minimum too; a partial view stays neutral.
+- Weights saved before the role existed take its default; loading the
+  workspace (STATE_VERSION 24) adds it to every campaign and rescores.
+- His record: search result 71 (role 90 from his words, experience 94,
+  skills and place unknown); the same profile read in the browser (headline,
+  Lyon, three skills, full history) 88 (tests/scoring-model.mts).
 
 **Model 2 (2026-11-25).** The owner saw most sourced profiles under 40. On the
 local workspace, all eleven LinkedIn profiles found by web search scored 22-32:

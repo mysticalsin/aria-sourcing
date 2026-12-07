@@ -104,6 +104,7 @@ function matchBreakdown(value: unknown): MatchBreakdownItem[] {
     if (!isRecord(item)) continue;
     const key = item.key;
     if (
+      key !== "role" &&
       key !== "skills" &&
       key !== "experience" &&
       key !== "companyStage" &&

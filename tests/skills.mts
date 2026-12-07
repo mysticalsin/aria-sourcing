@@ -169,6 +169,7 @@ ok("effectiveTone honors learned preferredTone", effectiveTone(tunedSkills) === 
 
 /* ---- effectiveWeights(base, skills) -------------------------------------- */
 const base: ScoringWeights = {
+  role: 24,
   skills: 34,
   experience: 22,
   companyStage: 12,

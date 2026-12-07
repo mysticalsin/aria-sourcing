@@ -275,7 +275,7 @@ export function learnedParamsFor(key: SkillKey, state: WorkspaceState): AgentSki
 }
 
 function defaultWeight(key: keyof ScoringWeights): number {
-  const d: ScoringWeights = { skills: 34, experience: 22, companyStage: 12, industry: 12, location: 10, activity: 10 };
+  const d: ScoringWeights = { role: 24, skills: 28, experience: 16, companyStage: 8, industry: 8, location: 10, activity: 6 };
   return d[key];
 }
 

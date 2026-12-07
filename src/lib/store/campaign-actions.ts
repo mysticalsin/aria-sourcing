@@ -188,7 +188,9 @@ function sanitizeJobAnalysis(value: unknown): JobAnalysis | null {
   return evaluateNeedReadiness(sanitized).ready ? sanitized : null;
 }
 
+// "role" (scoring model 3) may be absent from weights saved before it.
 const SCORING_WEIGHT_KEYS = [
+  "role",
   "skills",
   "experience",
   "companyStage",
@@ -200,12 +202,13 @@ const SCORING_WEIGHT_KEYS = [
 function isScoringWeights(value: unknown): value is ScoringWeights {
   return (
     isRecord(value) &&
-    Object.keys(value).length === SCORING_WEIGHT_KEYS.length &&
+    Object.keys(value).length >= SCORING_WEIGHT_KEYS.length - 1 &&
     Object.keys(value).every((key) =>
       (SCORING_WEIGHT_KEYS as readonly string[]).includes(key),
     ) &&
     SCORING_WEIGHT_KEYS.every((key) => {
       const weight = value[key];
+      if (key === "role" && weight === undefined) return true;
       return (
         typeof weight === "number" &&
         Number.isFinite(weight) &&

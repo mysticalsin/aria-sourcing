@@ -1,7 +1,7 @@
 import { defaultIntegrations } from "../integrations";
 import { buildSeedState, defaultSettings, seedInterviewers, STATE_VERSION } from "../seed";
 import { isCandidateErasureTombstone } from "../candidate-privacy";
-import { scoreCandidate } from "../scoring";
+import { DEFAULT_SCORING_WEIGHTS, scoreCandidate } from "../scoring";
 import { effectiveWeights } from "../skills";
 import { jobSeekingField } from "../sourcing/job-seeking";
 import { DEFAULT_STAR_THRESHOLDS, deriveLeadSource, deriveStarRating } from "../tania";
@@ -68,8 +68,16 @@ export function migrateToCurrentVersion(parsed: WorkspaceState): WorkspaceState 
   // STATE_VERSION 22 — scoring model 2 (scoring.ts): every candidate of a
   // known campaign is rescored. A star rating that was derived from the old
   // score follows the new one; one a recruiter set by hand is kept.
-  const rescore = (parsed.version ?? 0) < 22;
-  const campaignsById = new Map((parsed.campaigns ?? []).map((campaign) => [campaign.id, campaign]));
+  // STATE_VERSION 24 — scoring model 3: a "Role match" weight on every
+  // campaign (its default when the campaign predates it), and every
+  // candidate rescored again.
+  const rescore = (parsed.version ?? 0) < 24;
+  const campaigns = (parsed.campaigns ?? []).map((campaign) =>
+    campaign.scoringWeights && (campaign.scoringWeights as Partial<typeof campaign.scoringWeights>).role === undefined
+      ? { ...campaign, scoringWeights: { ...campaign.scoringWeights, role: DEFAULT_SCORING_WEIGHTS.role } }
+      : campaign,
+  );
+  const campaignsById = new Map(campaigns.map((campaign) => [campaign.id, campaign]));
   const rescored = (c: Candidate): Candidate => {
     const campaign = campaignsById.get(c.campaignId);
     if (!rescore || !campaign?.jobAnalysis || !Array.isArray(c.techStack)) return c;
@@ -88,7 +96,7 @@ export function migrateToCurrentVersion(parsed: WorkspaceState): WorkspaceState 
     ...parsed,
     version: STATE_VERSION,
     // D-2: fill every required root field that may be absent in older blobs.
-    campaigns: parsed.campaigns ?? [],
+    campaigns,
     // STATE_VERSION 13 — backfill the TAnIA layer (lead source + star rating) on
     // any candidate that predates it, without clobbering explicit values.
     // An erased candidate's tombstone must stay byte-for-byte what the erasure

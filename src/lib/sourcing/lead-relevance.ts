@@ -97,6 +97,24 @@ export function textShowsRole(text: string, jd: RoleBrief): boolean {
   return showsTitle(new Set(wordsOf(text)), jd);
 }
 
+/** Title words that name no trade on their own ("Ingénieur", "Manager"). */
+const GENERIC_ROLE_WORDS = new Set(["developer", "manager", "consultant", "specialist", "expert", "lead", "head", "officer", "technician", "director"]);
+
+/**
+ * How closely a job title matches the role: "full" (the title's words, or an
+ * approved variant's), "close" (the trade word without the rest: "SRE /
+ * Cloud DevOps" for "Ingénieur DevOps"), or "none".
+ */
+export function roleMatch(text: string, jd: RoleBrief): "full" | "close" | "none" {
+  const words = new Set(wordsOf(text));
+  if (showsTitle(words, jd)) return "full";
+  const close = [jd.title, ...(jd.titleVariants ?? [])].some((title) => {
+    const trade = roleTitleWords(title, jd.location ?? "").filter((w) => !GENERIC_ROLE_WORDS.has(w));
+    return trade.length > 0 && trade.every((w) => words.has(w));
+  });
+  return close ? "close" : "none";
+}
+
 /** What a result's experience list and the person's own words show about
  *  the role. Years are lower bounds: a result shows part of a profile. */
 export interface RoleHistory {
