@@ -65,8 +65,10 @@ const DURATION_ANYWHERE = /(?<![\p{L}\d])\d{1,2}\s*(?:years?|yrs?|ans?|months?|m
  *  Case-sensitive: headings are capitalised, "en cours" is not "Cours". */
 const SECTION = /(?<![\p{L}])(Volunteer Experience|Experience|Expérience|Experiences|Expériences|Education|Formation|Licenses & Certifications|Licences et certifications|Certifications|Bénévolat|Projects|Projets|Courses|Honors & Awards|Publications|Languages|Langues|Recommendations|Recommandations)(?![\p{L}])/gu;
 const JOB_SECTIONS = new Set(["Experience", "Expérience", "Experiences", "Expériences"]);
-/** A degree or a school, never a job. */
-const DEGREE = /(?<![\p{L}])(?:master|mast[èe]re|licence|bachelor|dipl[ôo]m\p{L}*|degree|bts|dut|msc|mba|phd|doctorat|[ée]cole|school|universit\p{L}*|lyc[ée]e|baccalaur[ée]at|bootcamp)(?![\p{L}])/iu;
+/** A degree or a school, never a job: a title that starts with a degree
+ *  ("Master Informatique", "Mastère DevOps") or names a school. "Scrum
+ *  Master" is a job (live run, shift 477). */
+const DEGREE = /^(?:master|mast[èe]re|licence|bachelor|dipl[ôo]m\p{L}*|bts|dut|msc|mba|phd|doctorat|baccalaur[ée]at)(?![\p{L}])|(?<![\p{L}])(?:degree|[ée]cole|school|universit\p{L}*|lyc[ée]e|bootcamp)(?![\p{L}])/iu;
 
 function fold(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();

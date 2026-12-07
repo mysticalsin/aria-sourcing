@@ -45,6 +45,10 @@ test("past jobs, several jobs at one employer and the French page", () => {
 
 test("degrees, the education section and nonsense dates are not jobs", () => {
   assert.deepEqual(readExperience("Mastère DevOps Ynov 2022 - 2024", NOW), []);
+  assert.deepEqual(readExperience("Master Informatique Université Lyon 1 2015 - 2017", NOW), []);
+  // A Scrum Master is a job. Text saved by the live run of shift 477.
+  const [scrum] = readExperience("Experience ITS Services Graphic Ingénieur DevOps et Scrum Master ITS Services Jul 2023 - Present 1 year 6 months Université Lumière Lyon 2 Uni...", NOW);
+  assert.deepEqual([scrum?.title, scrum?.company, scrum?.months, scrum?.place], ["Ingénieur DevOps et Scrum Master", "ITS Services", 18, undefined]);
   assert.deepEqual(readExperience("Formation EPITECH Ingénieur informatique 2008 - 2013", NOW), []);
   assert.deepEqual(readExperience("DevOps Acme 2030 - Present", NOW), []);
   assert.deepEqual(readExperience("DevOps Acme 2020 - 2015", NOW), []);
