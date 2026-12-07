@@ -209,7 +209,9 @@ export function refreshKnownProfiles(
     const lead = byIdentity.get(candidateProfileIdentity(candidate.linkedinUrl));
     if (!lead) continue;
     const patch: Partial<Candidate> = {};
-    if (!candidate.location.trim() && lead.location) patch.location = lead.location;
+    if (!candidate.location.trim() && (lead.location || lead.countryHint)) {
+      patch.location = lead.location ?? `${countryName(lead.countryHint!)} (LinkedIn page)`;
+    }
     if (!candidate.currentTitle.trim() && lead.title) patch.currentTitle = lead.title;
     if (!candidate.currentCompany.trim() && lead.company) patch.currentCompany = lead.company;
     if (!candidate.jobSeeking && lead.jobSeeking) patch.jobSeeking = lead.jobSeeking;

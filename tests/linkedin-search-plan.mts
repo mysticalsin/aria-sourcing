@@ -219,6 +219,10 @@ test("re-found profiles fill their blanks; a confirmed result promotes a profile
   assert.equal(updated!.location, "France (LinkedIn page)", "a known place is never overwritten");
   assert.ok(!updated!.recentActivity.startsWith("Role to verify"));
   assert.deepEqual(refreshKnownProfiles(first, [], c), []);
+  // A record with no place gets the country of the LinkedIn page found again.
+  const blank = { ...first[0]!, location: "" };
+  const [withCountry] = refreshKnownProfiles([blank], [{ ...again, countryHint: "FR", location: undefined }], c);
+  assert.equal(withCountry!.location, "France (LinkedIn page)");
 });
 
 test("the sidebar of other people's cards is not this person's text", () => {
