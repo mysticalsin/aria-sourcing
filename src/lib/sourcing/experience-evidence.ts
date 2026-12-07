@@ -129,6 +129,10 @@ function readHead(rawHead: string): { title: string; company?: string } {
 /** The place written right after a job's length ("Lyon, Auvergne-Rhône-Alpes,
  *  France"), and where it ends; null when the next words are not a place. */
 function readPlace(text: string, at: number): { place: string; end: number } | null {
+  // "· Lyon, Auvergne-Rhône-Alpes, France": the separator before the place
+  // is skipped (lines joined with " · ", the extension's page text).
+  const lead = /^\s*[·•|]?\s*/.exec(text.slice(at, at + 4))?.[0].length ?? 0;
+  at += lead;
   const window = text.slice(at, at + 120);
   const stop = window.search(/\s[·|•]\s|\.\s/);
   const scope = stop >= 0 ? window.slice(0, stop) : window;
@@ -144,6 +148,56 @@ function readPlace(text: string, at: number): { place: string; end: number } | n
   return null;
 }
 
+/** A job's dates as the page writes them, with its length. */
+export type JobDates = Pick<ExperienceEntry, "from" | "to" | "current" | "months" | "startIndex" | "endIndex">;
+
+/** The dates of one RANGE match, the length written after them, and where
+ *  that length ends; null for dates that cannot be a job (future, reversed,
+ *  over 50 years). */
+function datesAt(text: string, m: RegExpExecArray, now: Date): (JobDates & { end: number }) | null {
+  const [whole, fromMonth, fromYear, toMonth, toYear, present] = m;
+  let end = m.index + whole.length;
+  DURATION.lastIndex = end;
+  const duration = DURATION.exec(text);
+  let shownMonths: number | null = null;
+  if (duration && duration[0].trim()) {
+    if (!duration[1] && (duration[2] || duration[3])) shownMonths = Number(duration[2] ?? 0) * 12 + Number(duration[3] ?? 0);
+    end += duration[0].length;
+  }
+  const nowIndex = now.getUTCFullYear() * 12 + now.getUTCMonth();
+  const startIndex = Number(fromYear) * 12 + (monthNumber(fromMonth) ?? 12) - 1;
+  const current = Boolean(present);
+  // "Present" is when the page was read, by a search engine often months
+  // ago: the length the page shows then is the safe one.
+  const endIndex = current
+    ? (shownMonths ? Math.min(nowIndex, startIndex + shownMonths - 1) : nowIndex)
+    : Number(toYear) * 12 + (monthNumber(toMonth) ?? 1) - 1;
+  if (endIndex < startIndex || endIndex > nowIndex + 1 || endIndex - startIndex > 50 * 12) return null;
+  return {
+    from: `${fromMonth ? `${fromMonth} ` : ""}${fromYear}`,
+    to: current ? "Present" : `${toMonth ? `${toMonth} ` : ""}${toYear}`,
+    current,
+    months: shownMonths ?? endIndex - startIndex + 1,
+    startIndex,
+    endIndex,
+    end,
+  };
+}
+
+/** The first job dates written in a line ("Jan 2020 - Present · 4 yrs 11
+ *  mos"), or null. */
+export function readDates(line: string, now: Date = new Date()): JobDates | null {
+  RANGE.lastIndex = 0;
+  for (let m = RANGE.exec(line); m; m = RANGE.exec(line)) {
+    const dates = datesAt(line, m, now);
+    if (dates) {
+      const { end: _end, ...rest } = dates;
+      return rest;
+    }
+  }
+  return null;
+}
+
 /**
  * The jobs a result's text shows with their dates, in the order written
  * (LinkedIn: newest first). Degrees and the education section are left
@@ -151,50 +205,25 @@ function readPlace(text: string, at: number): { place: string; end: number } | n
  */
 export function readExperience(text: string, now: Date = new Date()): ExperienceEntry[] {
   const entries: ExperienceEntry[] = [];
-  const nowIndex = now.getUTCFullYear() * 12 + now.getUTCMonth();
   const sections: { at: number; jobs: boolean }[] = [];
   SECTION.lastIndex = 0;
   for (let m = SECTION.exec(text); m; m = SECTION.exec(text)) sections.push({ at: m.index, jobs: JOB_SECTIONS.has(m[1]!) });
   let previousEnd = 0;
   RANGE.lastIndex = 0;
   for (let m = RANGE.exec(text); m; m = RANGE.exec(text)) {
-    const [whole, fromMonth, fromYear, toMonth, toYear, present] = m;
-    let end = m.index + whole.length;
-    DURATION.lastIndex = end;
-    const duration = DURATION.exec(text);
-    let shownMonths: number | null = null;
-    if (duration && duration[0].trim()) {
-      if (duration[1]) shownMonths = null;
-      else if (duration[2] || duration[3]) shownMonths = Number(duration[2] ?? 0) * 12 + Number(duration[3] ?? 0);
-      end += duration[0].length;
-    }
+    const dates = datesAt(text, m, now);
+    const end = dates ? dates.end : m.index + m[0].length;
     const place = readPlace(text, end);
     const head = readHead(text.slice(previousEnd, m.index));
     previousEnd = place ? place.end : end;
     const section = sections.filter((s) => s.at < m!.index).pop();
     if (section && !section.jobs) continue;
-    if (!head.title || DEGREE.test(head.title)) continue;
-
-    const startYear = Number(fromYear);
-    const startMonth = monthNumber(fromMonth) ?? 12;
-    const startIndex = startYear * 12 + startMonth - 1;
-    const current = Boolean(present);
-    // "Present" is when the search engine read the page, often months ago:
-    // the length the page shows then is the safe one.
-    const endIndex = current
-      ? (shownMonths ? Math.min(nowIndex, startIndex + shownMonths - 1) : nowIndex)
-      : Number(toYear) * 12 + (monthNumber(toMonth) ?? 1) - 1;
-    if (endIndex < startIndex || endIndex > nowIndex + 1 || endIndex - startIndex > 50 * 12) continue;
-    const fromDates = endIndex - startIndex + 1;
+    if (!dates || !head.title || DEGREE.test(head.title)) continue;
+    const { end: _end, ...jobDates } = dates;
     entries.push({
       title: head.title,
       ...(head.company ? { company: head.company } : {}),
-      from: `${fromMonth ? `${fromMonth} ` : ""}${fromYear}`,
-      to: current ? "Present" : `${toMonth ? `${toMonth} ` : ""}${toYear}`,
-      current,
-      months: shownMonths ?? fromDates,
-      startIndex,
-      endIndex,
+      ...jobDates,
       ...(place ? { place: clip(place.place, 80) } : {}),
     });
   }

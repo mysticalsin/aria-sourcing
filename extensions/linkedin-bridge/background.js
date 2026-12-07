@@ -11,6 +11,7 @@
 
 import { LINKEDIN_ORIGIN, checkLinkedInRequest } from "./allowlist.js";
 import { parseCapturedQuery } from "./queries.js";
+import { cleanLines, profilePageUrl, readOpenProfilePage } from "./profile-page.js";
 
 const VERSION = chrome.runtime.getManifest().version;
 const ALARM = "aria-linkedin-poll";
@@ -243,6 +244,44 @@ async function aria(cfg, path, body) {
   return json;
 }
 
+// ── "Add to ARIA": the profile open in the active tab ──────────────────────
+
+/** ARIA's answer to a clip call, or { ok: false, error } in plain words. */
+async function clip(body) {
+  const cfg = await settings();
+  if (!cfg.token) return { ok: false, error: "Pair the extension with ARIA first (ARIA › Settings › LinkedIn)." };
+  try {
+    return await aria(cfg, "/api/linkedin/bridge/clip", body);
+  } catch (err) {
+    return { ok: false, error: err instanceof AriaError ? err.message : String((err && err.message) || err) };
+  }
+}
+
+async function addOpenProfile(tabId, campaignId, lawfulBasis) {
+  let tab;
+  try {
+    tab = await chrome.tabs.get(tabId);
+  } catch {
+    return { ok: false, error: "The LinkedIn tab is closed." };
+  }
+  if (!profilePageUrl(tab.url || "")) return { ok: false, error: "Open a LinkedIn profile (linkedin.com/in/…) first." };
+  let page;
+  try {
+    const [injection] = await chrome.scripting.executeScript({ target: { tabId }, func: readOpenProfilePage });
+    page = injection && injection.result;
+  } catch (err) {
+    return { ok: false, error: `The LinkedIn page could not be read: ${String((err && err.message) || err).slice(0, 200)}` };
+  }
+  const url = page && profilePageUrl(page.url);
+  if (!url) return { ok: false, error: "The page is not a LinkedIn profile any more." };
+  return clip({
+    action: "add",
+    campaignId,
+    lawfulBasis,
+    page: { url, name: String(page.name || "").slice(0, 200), title: String(page.title || "").slice(0, 400), lines: cleanLines(page.lines) },
+  });
+}
+
 // ── Cycle ───────────────────────────────────────────────────────────────────
 
 let running = false;
@@ -357,6 +396,15 @@ async function handleMessage(message, sender) {
       await setStatus({ state: "pairing", message: "", account: null, stats: null });
       requestCycle();
       return { ok: true };
+    case "clip-campaigns":
+      // The popup only (an extension page, not a tab).
+      if (fromTab) return { ok: false };
+      return clip({ action: "campaigns" });
+    case "clip-add":
+      if (fromTab) return { ok: false };
+      if (typeof message.tabId !== "number" || typeof message.campaignId !== "string") return { ok: false, error: "Choose a campaign." };
+      if (message.lawfulBasis !== "legitimate_interest" && message.lawfulBasis !== "consent") return { ok: false, error: "Choose a legal basis." };
+      return addOpenProfile(message.tabId, message.campaignId, message.lawfulBasis);
     case "linkedin-activity":
       if (!fromTab || senderOrigin !== LINKEDIN_ORIGIN) return { ok: false };
       activityPending = true;

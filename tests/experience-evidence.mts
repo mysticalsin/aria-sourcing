@@ -38,6 +38,10 @@ test("past jobs, several jobs at one employer and the French page", () => {
     ["Ingénieur DevOps Mantu", "janv. 2016", "Present", 131, "Lyon et périphérie"],
     ["Technicien support Orange", "juil. 2013", "déc. 2015", 30, ""],
   ]);
+  // The length and the place after a separator (the signed-in page's way).
+  const [joined] = readExperience("Ingénieur DevOps Mantu Jan 2020 - Present · 4 yrs 11 mos · Lyon, Auvergne-Rhône-Alpes, France · Hybrid", NOW);
+  assert.equal(joined?.place, "Lyon, Auvergne-Rhône-Alpes, France");
+  assert.equal(joined?.months, 59);
   // Without a shown length the dates give it.
   const [dated] = readExperience("Data Engineer Acme Mar 2019 - Jun 2021", NOW);
   assert.equal(dated!.months, 28);

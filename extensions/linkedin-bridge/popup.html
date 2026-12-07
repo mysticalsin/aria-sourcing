@@ -53,6 +53,19 @@
       </section>
 
       <p id="alert" class="alert" role="status" hidden></p>
+      <section id="clip" class="clip" hidden aria-labelledby="clip-heading">
+        <h2 id="clip-heading">This LinkedIn profile</h2>
+        <label for="clip-campaign">Add to campaign</label>
+        <select id="clip-campaign"></select>
+        <label for="clip-basis">Legal basis</label>
+        <select id="clip-basis">
+          <option value="legitimate_interest">Legitimate interest</option>
+          <option value="consent">Consent</option>
+        </select>
+        <button id="clip-add" class="primary" type="button"><span class="spinner" hidden></span><span class="clip-label">Add to ARIA</span></button>
+        <p id="clip-result" class="clip-result" role="status" hidden></p>
+        <p class="hint">Reads this page only, as you see it: no request to LinkedIn.</p>
+      </section>
 
       <div class="actions">
         <button id="open" class="primary" type="button">Open candidates in ARIA</button>

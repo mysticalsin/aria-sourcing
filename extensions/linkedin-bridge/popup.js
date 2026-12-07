@@ -127,7 +127,66 @@ async function openAria(path) {
   window.close();
 }
 
-$("open").addEventListener("click", () => void openAria("/candidates"));
+// ── "Add to ARIA": the LinkedIn profile open in the active tab ─────────────
+
+let clipTabId = null;
+let clipCampaignId = null;
+
+function showClipResult(text, error = false) {
+  const el = $("clip-result");
+  el.hidden = !text;
+  el.className = `clip-result${error ? " err" : ""}`;
+  el.textContent = text;
+}
+
+const PROFILE_PAGE = /^https:\/\/(?:www\.|[a-z]{2}\.)?linkedin\.com\/in\/[A-Za-z0-9%_-]{3,100}\/?/;
+
+async function initClip() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab || !PROFILE_PAGE.test(tab.url || "")) return;
+  clipTabId = tab.id;
+  $("clip").hidden = false;
+  const answer = await chrome.runtime.sendMessage({ type: "clip-campaigns" }).catch(() => null);
+  const select = $("clip-campaign");
+  select.replaceChildren();
+  const campaigns = (answer && answer.ok && Array.isArray(answer.campaigns)) ? answer.campaigns : [];
+  if (!campaigns.length) {
+    $("clip-add").disabled = true;
+    showClipResult(answer && answer.error ? answer.error : "No open campaign in ARIA.", true);
+    return;
+  }
+  for (const c of campaigns) {
+    const option = document.createElement("option");
+    option.value = c.id;
+    option.textContent = c.title;
+    if (c.id === answer.activeCampaignId) option.selected = true;
+    select.append(option);
+  }
+}
+
+$("clip-add").addEventListener("click", async () => {
+  const button = $("clip-add");
+  const campaignId = $("clip-campaign").value;
+  if (!campaignId || clipTabId === null) return;
+  button.disabled = true;
+  button.querySelector(".spinner").hidden = false;
+  button.querySelector(".clip-label").textContent = "Reading the page…";
+  showClipResult("");
+  const answer = await chrome.runtime.sendMessage({ type: "clip-add", tabId: clipTabId, campaignId, lawfulBasis: $("clip-basis").value }).catch((err) => ({ ok: false, error: String(err) }));
+  button.disabled = false;
+  button.querySelector(".spinner").hidden = true;
+  button.querySelector(".clip-label").textContent = "Add to ARIA";
+  const outcome = answer && answer.ok ? answer.outcome : null;
+  if (!outcome) return showClipResult((answer && answer.error) || "ARIA did not answer.", true);
+  clipCampaignId = campaignId;
+  if (outcome.status === "added") showClipResult(`${outcome.name} added. Open the campaign's candidates to see the score and work history.`);
+  else if (outcome.status === "updated") showClipResult(`${outcome.name} was already in this campaign: profile completed from this page.`);
+  else if (outcome.status === "elsewhere") showClipResult(`${outcome.name} is already in “${outcome.campaignTitle}”: not added twice.`, true);
+  else showClipResult(outcome.reason || "Not added.", true);
+});
+
+$("open").addEventListener("click", () => void openAria(clipCampaignId ? `/candidates?campaign=${encodeURIComponent(clipCampaignId)}` : "/candidates"));
 $("settings-link").addEventListener("click", () => void openAria("/settings?tab=integrations#linkedin"));
 
 void init();
+void initClip();

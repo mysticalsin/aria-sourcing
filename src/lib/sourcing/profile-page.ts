@@ -1,0 +1,302 @@
+// A LinkedIn profile read in the recruiter's own browser: "Add to ARIA" in
+// the extension (issue 02, owner 2026-12-07). Signed in, the page shows what
+// a search result rarely does: the headline and every job with its title,
+// employer, dates and place. The extension sends the page's visible lines in
+// order; this module reads them back and adds the person to a campaign, or
+// completes them when they are already in it. Nothing is guessed: a field
+// the lines do not hold stays blank.
+
+import type { Candidate, CandidateLawfulBasis, WorkspaceState } from "@/lib/types";
+import { isPlaceOnly } from "@/lib/geo/places";
+import { candidateProfileIdentity, dedupeCandidates } from "@/lib/rules";
+import { scoreCandidate } from "@/lib/scoring";
+import { effectiveWeights } from "@/lib/skills";
+import { makeActivity, recomputeMetrics, withActivity } from "@/lib/store/workspace-transitions";
+import { clip, genId, initialsFrom, wellFormed, wellFormedDeep } from "@/lib/utils";
+import { campaignAllowsManualCandidateIntake } from "./campaign-lifecycle";
+import { experienceLine, readDates, readYearsClaims, type ExperienceEntry, type YearsClaim } from "./experience-evidence";
+import { roleHistory } from "./lead-relevance";
+import { skillsObservedIn } from "./skill-evidence";
+import { looksLikeJobTitle, looksLikeLocation } from "./web-leads";
+
+export interface ProfilePage {
+  /** https://www.linkedin.com/in/<id>, made canonical by the caller. */
+  url: string;
+  /** The page's main heading (the person's name). */
+  name?: string;
+  /** document.title: "Name | LinkedIn". */
+  title?: string;
+  /** The visible lines of the page, in order. */
+  lines: string[];
+}
+
+export interface ReadProfile {
+  name: string;
+  headline: string;
+  location: string;
+  jobs: ExperienceEntry[];
+  yearsClaims: YearsClaim[];
+  /** About, experience and skills text, for the brief's skills. */
+  text: string;
+}
+
+export const MAX_PAGE_LINES = 1500;
+
+/** Buttons, counters and links that are not profile text. */
+const NOISE = /^(?:show all\b.*|see all\b.*|afficher (?:tout|toutes|tous|les|plus)\b.*|voir (?:tout|toutes|tous|plus|les)\b.*|…?\s*(?:see more|voir plus|more|plus|show more|afficher plus)|message|follow|following|suivre|abonné|connect|se connecter|pending|en attente|contact info|coordonnées|open to|disponible pour|add profile section|ajouter une section.*|enhance profile|resources|ressources|save to pdf|enregistrer au format pdf|· ?\d+(?:st|nd|rd|th|er|e)\+?|\d+(?:st|nd|rd|th|er|e)\+? degree connection|relation de \d+e? niveau|he\/him|she\/her|they\/them|il\/lui|elle\/elle|iel\/iel|verified|vérifié|premium)$/i;
+
+/** Visible lines made comparable: trimmed, well-formed, no button text, no
+ *  line repeated right after itself (LinkedIn prints text twice for screen
+ *  readers), at most MAX_PAGE_LINES. */
+export function pageLines(lines: readonly unknown[]): string[] {
+  const out: string[] = [];
+  for (const raw of lines) {
+    if (typeof raw !== "string") continue;
+    const line = clip(wellFormed(raw).replace(/\s+/g, " ").trim(), 600);
+    if (!line || NOISE.test(line) || out[out.length - 1] === line) continue;
+    out.push(line);
+    if (out.length >= MAX_PAGE_LINES) break;
+  }
+  return out;
+}
+
+type Section = "top" | "about" | "activity" | "experience" | "education" | "skills" | "other";
+
+const HEADERS: [RegExp, Section][] = [
+  [/^(?:about|à propos|infos)$/i, "about"],
+  [/^(?:activity|activité)$/i, "activity"],
+  [/^(?:experience|expérience)$/i, "experience"],
+  [/^(?:education|formation)$/i, "education"],
+  [/^(?:skills|compétences)$/i, "skills"],
+  [/^(?:licenses & certifications|licences et certifications|certifications|languages|langues|recommendations|recommandations|interests|centres d['’]intérêt|volunteering|volunteer experience|bénévolat|projects|projets|honors & awards|distinctions(?: et prix)?|courses|cours|publications|featured|sélection|services|people also viewed|autres profils consultés|people you may know|vous connaissez peut-être|more profiles for you|plus de profils pour vous|explore premium profiles|analytics|statistiques|causes)$/i, "other"],
+];
+
+function sections(lines: string[]): Record<Section, string[]> {
+  const out: Record<Section, string[]> = { top: [], about: [], activity: [], experience: [], education: [], skills: [], other: [] };
+  let current: Section = "top";
+  for (const line of lines) {
+    const header = HEADERS.find(([pattern]) => pattern.test(line));
+    if (header) {
+      current = header[1];
+      continue;
+    }
+    out[current].push(line);
+  }
+  return out;
+}
+
+/** "Full-time", "CDI", "Freelance": the kind of contract LinkedIn writes
+ *  after the employer ("Mantu · Full-time"). */
+const EMPLOYMENT = /(?:^|\s)(?:full-time|part-time|self-employed|freelance|contract|internship|apprenticeship|seasonal|temps plein|temps partiel|indépendant|cdi|cdd|stage|alternance|apprentissage|intérim|contrat\b.*|permanent)(?:$|\s)/i;
+/** The length line of a group of jobs at one employer: "Full-time · 8 yrs
+ *  3 mos", "8 ans 3 mois". */
+const GROUP_LENGTH = /^(?:[\p{L} -]{2,30}\s·\s)?\d{1,2}\s*(?:yrs?|years?|ans?|mos?|months?|mois)(?:\s+\d{1,2}\s*(?:mos?|months?|mois))?$/iu;
+
+const placeOf = (line: string | undefined): string => {
+  const first = (line ?? "").split(" · ")[0]!.trim();
+  return first && first.length <= 80 && (isPlaceOnly(first) || looksLikeLocation(first)) ? first : "";
+};
+
+/**
+ * The jobs of a signed-in profile's experience section, one per dated line.
+ * A job is printed as "Title / Employer · Full-time / Jan 2020 - Present ·
+ * 4 yrs 11 mos / Lyon, ... · Hybrid"; several jobs at one employer share a
+ * header "Employer / Full-time · 8 yrs 3 mos" and then print "Title /
+ * dates / place" each.
+ */
+export function jobsFromLines(lines: string[], now: Date = new Date()): ExperienceEntry[] {
+  const jobs: ExperienceEntry[] = [];
+  let group: string | null = null;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    const dates = readDates(line, now);
+    if (!dates) {
+      if (GROUP_LENGTH.test(line) && lines[i - 1] && !readDates(lines[i - 1]!)) group = lines[i - 1]!.split(" · ")[0]!.trim();
+      continue;
+    }
+    const p1 = lines[i - 1] ?? "";
+    const p2 = lines[i - 2] ?? "";
+    const p1Parts = p1.split(" · ");
+    let title = "";
+    let company = "";
+    if (p1Parts.length > 1 && EMPLOYMENT.test(p1Parts.slice(1).join(" "))) {
+      // "Title / Employer · Full-time / dates"
+      title = p2;
+      company = p1Parts[0]!.trim();
+      group = null;
+    } else if (group && !(looksLikeJobTitle(p2) && !looksLikeJobTitle(p1))) {
+      title = p1;
+      company = group;
+    } else if (looksLikeJobTitle(p1) || !p2 || readDates(p2)) {
+      title = p1;
+      group = null;
+    } else {
+      title = p2;
+      company = p1Parts[0]!.trim();
+      group = null;
+    }
+    if (!title || readDates(title) || GROUP_LENGTH.test(title)) continue;
+    const place = placeOf(lines[i + 1]);
+    jobs.push({
+      title: clip(title, 120),
+      ...(company ? { company: clip(company, 80) } : {}),
+      ...dates,
+      ...(place ? { place: clip(place, 80) } : {}),
+    });
+  }
+  return jobs.slice(0, 30);
+}
+
+/** Name, headline, place, jobs and own words of a profile page. */
+export function readProfilePage(page: ProfilePage, now: Date = new Date()): ReadProfile {
+  const lines = pageLines(page.lines);
+  const parts = sections(lines);
+  const fromTitle = (page.title ?? "").replace(/\s*\|\s*LinkedIn.*$/i, "").split(" - ")[0]!.trim();
+  const name = clip(wellFormed(page.name ?? "").replace(/\s+/g, " ").trim() || fromTitle || parts.top[0] || "", 160);
+  const top = parts.top;
+  const nameAt = top.findIndex((line) => line === name);
+  const afterName = nameAt >= 0 ? top.slice(nameAt + 1) : top;
+  const location = afterName.map(placeOf).find(Boolean) ?? "";
+  const headline = afterName.find((line) => !placeOf(line) && line.length <= 220 && !/^\d/.test(line)) ?? "";
+  const jobs = jobsFromLines(parts.experience, now);
+  const own = [...parts.about, ...parts.activity].join(" · ");
+  return {
+    name,
+    headline: clip(headline, 200),
+    location: clip(location, 120),
+    jobs,
+    yearsClaims: readYearsClaims(own),
+    text: [headline, ...parts.about, ...parts.experience, ...parts.skills].join(" · "),
+  };
+}
+
+export type ClipOutcome =
+  | { status: "added" | "updated"; candidateId: string; name: string }
+  | { status: "elsewhere"; candidateId: string; name: string; campaignTitle: string }
+  | { status: "refused"; reason: string };
+
+export interface ClipInput {
+  campaignId: string;
+  page: ProfilePage;
+  lawfulBasis: CandidateLawfulBasis;
+  now?: Date;
+}
+
+/** The fields a page gives a candidate record. */
+function pageFields(profile: ReadProfile, jd: Parameters<typeof roleHistory>[1], skills: string[], date: string) {
+  const current = profile.jobs.find((job) => job.current);
+  const history = roleHistory({ experience: profile.jobs, yearsClaims: profile.yearsClaims }, jd);
+  const lines = profile.jobs.map(experienceLine);
+  if (history.claim) lines.push(`In their words: "${history.claim}"`);
+  return {
+    // A headline that is not a job ("Passionate about cloud") or an employer
+    // gives way to the current job's title.
+    currentTitle: (looksLikeJobTitle(profile.headline) ? profile.headline : current?.title) ?? "",
+    currentCompany: current?.company ?? "",
+    location: profile.location,
+    techStack: skillsObservedIn(profile.text, skills),
+    ...(lines.length ? { experience: lines.slice(0, 12) } : {}),
+    ...(history.total ? { experienceShown: { years: history.total, ...(history.inRole ? { inRole: history.inRole } : {}) } } : {}),
+    recentActivity: `Profile read on LinkedIn in the recruiter's browser on ${date} (full page).`,
+  };
+}
+
+/**
+ * Adds the person a page shows to a campaign, or completes them when the
+ * campaign already has them (the page is newer and complete: its headline,
+ * employer, place and work history replace the search-result ones, and a
+ * "Role to verify" profile becomes checked). Returns the new workspace, or
+ * null when nothing changes, and what happened.
+ */
+export function clipProfileIntoState(state: WorkspaceState, input: ClipInput): { state: WorkspaceState | null; outcome: ClipOutcome } {
+  const now = input.now ?? new Date();
+  const campaign = state.campaigns.find((c) => c.id === input.campaignId);
+  if (!campaign) return { state: null, outcome: { status: "refused", reason: "Campaign not found." } };
+  if (!campaignAllowsManualCandidateIntake(campaign.status)) {
+    return { state: null, outcome: { status: "refused", reason: `The campaign is ${campaign.status.toLowerCase()}: candidates cannot be added.` } };
+  }
+  const profile = readProfilePage(input.page, now);
+  if (!profile.name) return { state: null, outcome: { status: "refused", reason: "No LinkedIn profile could be read on this page." } };
+  const jd = campaign.jobAnalysis;
+  const skills = [...jd.requiredSkills, ...jd.niceToHaveSkills];
+  const weights = effectiveWeights(campaign.scoringWeights, state.skills);
+  const date = now.toISOString().slice(0, 10);
+  const fields = pageFields(profile, jd, skills, date);
+  const identity = candidateProfileIdentity(input.page.url);
+  const known = state.candidates.find((c) => !c.complianceFlags.anonymized && c.linkedinUrl && candidateProfileIdentity(c.linkedinUrl) === identity);
+
+  if (known && known.campaignId !== campaign.id) {
+    const other = state.campaigns.find((c) => c.id === known.campaignId);
+    return { state: null, outcome: { status: "elsewhere", candidateId: known.id, name: known.name, campaignTitle: other?.jobAnalysis.title ?? "another campaign" } };
+  }
+  if (known) {
+    const next: Candidate = {
+      ...known,
+      currentTitle: fields.currentTitle || known.currentTitle,
+      currentCompany: fields.currentCompany || known.currentCompany,
+      location: fields.location || known.location,
+      techStack: [...new Set([...known.techStack, ...fields.techStack])],
+      ...(fields.experience ? { experience: fields.experience } : {}),
+      ...(fields.experienceShown ? { experienceShown: fields.experienceShown } : {}),
+      recentActivity: fields.recentActivity,
+    };
+    const { score, breakdown } = scoreCandidate(next, jd, weights);
+    const updated = wellFormedDeep({ ...next, matchScore: score, matchBreakdown: breakdown });
+    let after: WorkspaceState = { ...state, candidates: state.candidates.map((c) => (c.id === known.id ? updated : c)) };
+    after = recomputeMetrics(after, campaign.id);
+    after = withActivity(after, makeActivity({
+      type: "sourcing", title: `Updated ${known.name} from LinkedIn`, notes: "Read from the LinkedIn page the recruiter had open (browser extension).",
+      outcome: "1 updated", campaignId: campaign.id, linkedEntityType: "candidate", linkedEntityId: known.id,
+    }), campaign.id);
+    return { state: after, outcome: { status: "updated", candidateId: known.id, name: known.name } };
+  }
+
+  const at = now.toISOString();
+  const raw: Candidate = {
+    id: genId("cand"),
+    campaignId: campaign.id,
+    name: profile.name,
+    email: "",
+    avatarInitials: initialsFrom(profile.name),
+    currentTitle: fields.currentTitle,
+    currentCompany: fields.currentCompany,
+    location: fields.location,
+    timezone: "",
+    linkedinUrl: input.page.url,
+    githubUrl: "",
+    sourcePlatform: "LinkedIn",
+    sourceQuery: "Added from the LinkedIn page (browser extension)",
+    matchScore: 0,
+    matchBreakdown: [],
+    techStack: fields.techStack,
+    yearsExperience: null,
+    ...(fields.experience ? { experience: fields.experience } : {}),
+    ...(fields.experienceShown ? { experienceShown: fields.experienceShown } : {}),
+    companyStageExperience: [],
+    industryExperience: [],
+    recentActivity: fields.recentActivity,
+    stage: "Sourced",
+    lastContactedAt: null,
+    outreachHistory: [],
+    replyHistory: [],
+    booking: null,
+    complianceFlags: { doNotContact: false, suppressed: false, unsubscribed: false, gdprExportRequested: false, anonymized: false, suppressedUntil: null },
+    createdAt: at,
+    provenance: "manual",
+    leadSource: "Outbound",
+    lawfulBasis: input.lawfulBasis,
+    lawfulBasisRecordedAt: at,
+    lawfulBasisSource: "operator_selection",
+  };
+  const { accepted, skipped } = dedupeCandidates([raw], state.candidates, { excludedCompanies: campaign.sourcingStrategy.excludedCompanies });
+  if (!accepted.length) return { state: null, outcome: { status: "refused", reason: skipped[0]?.reason ?? "Not added." } };
+  const { score, breakdown } = scoreCandidate(accepted[0]!, jd, weights);
+  const candidate = wellFormedDeep({ ...accepted[0]!, matchScore: score, matchBreakdown: breakdown });
+  let after: WorkspaceState = { ...state, candidates: [candidate, ...state.candidates] };
+  after = recomputeMetrics(after, campaign.id);
+  after = withActivity(after, makeActivity({
+    type: "sourcing", title: `Added ${candidate.name} from LinkedIn`, notes: "Read from the LinkedIn page the recruiter had open (browser extension).",
+    outcome: "1 accepted", campaignId: campaign.id, linkedEntityType: "candidate", linkedEntityId: candidate.id,
+  }), campaign.id);
+  return { state: after, outcome: { status: "added", candidateId: candidate.id, name: candidate.name } };
+}

@@ -1,7 +1,11 @@
 # ARIA LinkedIn Bridge (experimental Chrome extension)
 
 Syncs your LinkedIn inbox into ARIA (`/linkedin`) and sends the messages you
-write there, from your own LinkedIn session in this browser. Full design,
+write there, from your own LinkedIn session in this browser. On a LinkedIn
+profile, the popup's **Add to ARIA** adds that person to a campaign: it reads
+the page you have open (scrolled once so every section is drawn), sends its
+visible lines to ARIA, and ARIA reads the headline, place and every job with
+its dates (`src/lib/sourcing/profile-page.ts`). No request to LinkedIn. Full design,
 risks and troubleshooting: [docs/linkedin-bridge.md](../../docs/linkedin-bridge.md).
 
 LinkedIn's User Agreement forbids automated access. Use it on your own
@@ -30,7 +34,10 @@ account, knowing LinkedIn may restrict it.
   live mode, status). Acts only for the ARIA address set in the extension.
 - `linkedin-page.js`: watches the LinkedIn tab title; when LinkedIn's unread
   count goes up, asks ARIA for an inbox refresh. Passive.
-- `popup.html`, `popup.css`, `popup.js`: status, counters and settings.
+- `profile-page.js`: "Add to ARIA": reads the profile open in the active tab
+  (only on a click in the popup).
+- `popup.html`, `popup.css`, `popup.js`: status, counters, settings and the
+  "This LinkedIn profile" box (campaign, legal basis, Add to ARIA).
 - `icons/`: the ARIA mark.
 - `package.json`: lets the Node tests import these modules; Chrome ignores it.
 

@@ -324,7 +324,7 @@ function locationFromText(text: string): string {
 const JOB_TITLE_WORDS =
   /\b(?:engineer|developer|programmer|architect|manager|lead|head of|director|consultant|analyst|scientist|designer|devops|sre|administrator|specialist|officer|cto|ceo|cfo|coo|cio|vp|founder|co-founder|recruiter|intern|student|freelance|freelancer|expert|technician|coordinator|product owner|scrum master|tester|ing[ée]nieure?|d[ée]veloppeu(?:r|se)|chef de projet|responsable|directeur|directrice|architecte|stagiaire|alternante?|technicienne?|charg[ée]e? de)\b/i;
 
-function looksLikeJobTitle(text: string): boolean {
+export function looksLikeJobTitle(text: string): boolean {
   return JOB_TITLE_WORDS.test(text);
 }
 
