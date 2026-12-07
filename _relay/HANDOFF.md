@@ -25,8 +25,9 @@ status: past-experience-sourcing-on-3010
   Owner's $5 sourcing test: $4.54 used, closed. Owner's $3 allowance
   (2026-12-07): $1.59 used by three runs ($0.51, $0.53, $0.55); no further
   run without him.
-- Owner's Chrome extension is paired with :3010 (admin@aria.local, v0.3.0,
-  last seen 2026-12-07 10:41). v0.4.0 needs a reload in chrome://extensions.
+- Owner's Chrome extension is paired with :3010 (admin@aria.local). v0.4.1
+  needs a reload in chrome://extensions. v0.4.0's Add failed for every
+  profile ("The erasure register could not be checked"), fixed in 0cd97412.
 - :3000 app and agents still stopped. Open Codex findings unchanged.
 
 ## Done this shift
@@ -98,7 +99,7 @@ status: past-experience-sourcing-on-3010
 
 ## Next steps
 
-1. Owner: reload the extension (chrome://extensions, v0.4.0), open a
+1. Owner: reload the extension (chrome://extensions, v0.4.1), open a
    LinkedIn profile, popup -> "Add to ARIA". First real-page check: the
    candidate should show a Work history with titles and dates. If lines
    are missing (LinkedIn markup changed), capture the popup's message and
@@ -250,6 +251,16 @@ status: past-experience-sourcing-on-3010
   recorded on synthetic demo profiles (owner, 2026-11-02).
 
 ## Watch out
+
+- `candidate_erasure_tombstone_exists` and the other erasure functions are
+  EXECUTE for postgres only: service-role code cannot call them over
+  PostgREST. The workspace_state trigger (SECURITY DEFINER) is the guard;
+  `WorkspaceSaveError` / `isErasureRefusal` (agents/server/workspace-errors.ts)
+  read its refusal. A service-role candidate insert through all triggers was
+  checked on :3010 (rolled back).
+- The owner's public page (signed out) lists 14 jobs; only the first shows
+  an employer (Mantu), none shows a title or dates; no headline. His public
+  profile visibility hides them; signed in, everything shows.
 
 - Experience reading (`experience-evidence.ts`) depends on how LinkedIn's
   public page prints jobs ("<Company> Graphic <Title> <Company> <dates>
