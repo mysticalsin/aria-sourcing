@@ -28,6 +28,8 @@ export interface ProfilePage {
   title?: string;
   /** The visible lines of the page, in order. */
   lines: string[];
+  /** "experience": the "Show all experiences" page, only jobs on it. */
+  section?: "experience";
 }
 
 export interface ReadProfile {
@@ -38,6 +40,8 @@ export interface ReadProfile {
   yearsClaims: YearsClaim[];
   /** About, experience and skills text, for the brief's skills. */
   text: string;
+  /** "Show all 14 experiences": the page lists only part of the jobs. */
+  moreJobs: number | null;
 }
 
 export const MAX_PAGE_LINES = 1500;
@@ -147,11 +151,31 @@ export function jobsFromLines(lines: string[], now: Date = new Date()): Experien
   return jobs.slice(0, 30);
 }
 
+/** "Show all 14 experiences", "Afficher les 14 expériences". */
+const MORE_JOBS = /^(?:show all|see all|afficher(?: les| tous les| toutes les)?|voir(?: les| toutes les)?)\s+(\d{1,3})\s+(?:experiences|expériences)\b/i;
+
+/** "(3) Experience | Mika Fixture | LinkedIn" -> "Mika Fixture". */
+function nameFromTitle(title: string): string {
+  return title.replace(/^\(\d+\+?\)\s*/, "").split(" | ")
+    .map((part) => part.trim())
+    .filter((part) => part && !/^(?:linkedin|experience|expérience|education|formation|skills|compétences)$/i.test(part))[0]
+    ?.split(" - ")[0]!.trim() ?? "";
+}
+
 /** Name, headline, place, jobs and own words of a profile page. */
 export function readProfilePage(page: ProfilePage, now: Date = new Date()): ReadProfile {
+  const moreLine = page.lines.find((line) => typeof line === "string" && MORE_JOBS.test(line.trim()));
+  const moreJobs = moreLine ? Number(MORE_JOBS.exec(moreLine.trim())![1]) : null;
   const lines = pageLines(page.lines);
+  const fromTitle = nameFromTitle(page.title ?? "");
+  if (page.section === "experience") {
+    // Only the jobs: the headings go, every other line is the list.
+    const jobLines = lines.filter((line) => !HEADERS.some(([pattern]) => pattern.test(line)));
+    const jobs = jobsFromLines(jobLines, now);
+    const name = clip(wellFormed(page.name ?? "").replace(/\s+/g, " ").trim() || fromTitle, 160);
+    return { name, headline: "", location: "", jobs, yearsClaims: [], text: jobLines.join(" · "), moreJobs: null };
+  }
   const parts = sections(lines);
-  const fromTitle = (page.title ?? "").replace(/\s*\|\s*LinkedIn.*$/i, "").split(" - ")[0]!.trim();
   const name = clip(wellFormed(page.name ?? "").replace(/\s+/g, " ").trim() || fromTitle || parts.top[0] || "", 160);
   const top = parts.top;
   const nameAt = top.findIndex((line) => line === name);
@@ -167,11 +191,12 @@ export function readProfilePage(page: ProfilePage, now: Date = new Date()): Read
     jobs,
     yearsClaims: readYearsClaims(own),
     text: [headline, ...parts.about, ...parts.experience, ...parts.skills].join(" · "),
+    moreJobs,
   };
 }
 
 export type ClipOutcome =
-  | { status: "added" | "updated"; candidateId: string; name: string }
+  | { status: "added" | "updated"; candidateId: string; name: string; note?: string }
   | { status: "elsewhere"; candidateId: string; name: string; campaignTitle: string }
   | { status: "refused"; reason: string };
 
@@ -195,7 +220,7 @@ function pageFields(profile: ReadProfile, jd: Parameters<typeof roleHistory>[1],
     currentCompany: current?.company ?? "",
     location: profile.location,
     techStack: skillsObservedIn(profile.text, skills),
-    ...(lines.length ? { experience: lines.slice(0, 12) } : {}),
+    ...(lines.length ? { experience: lines.slice(0, 24) } : {}),
     ...(history.total ? { experienceShown: { years: history.total, ...(history.inRole ? { inRole: history.inRole } : {}) } } : {}),
     recentActivity: `Profile read on LinkedIn in the recruiter's browser on ${date} (full page).`,
   };
@@ -222,6 +247,10 @@ export function clipProfileIntoState(state: WorkspaceState, input: ClipInput): {
   const weights = effectiveWeights(campaign.scoringWeights, state.skills);
   const date = now.toISOString().slice(0, 10);
   const fields = pageFields(profile, jd, skills, date);
+  // The profile page lists the first jobs only: say how to read them all.
+  const note = profile.moreJobs && profile.moreJobs > profile.jobs.length
+    ? `This page shows ${profile.jobs.length} of ${profile.moreJobs} jobs: open "Show all experiences" on LinkedIn and add again to read them all.`
+    : undefined;
   const identity = candidateProfileIdentity(input.page.url);
   const known = state.candidates.find((c) => !c.complianceFlags.anonymized && c.linkedinUrl && candidateProfileIdentity(c.linkedinUrl) === identity);
 
@@ -230,14 +259,25 @@ export function clipProfileIntoState(state: WorkspaceState, input: ClipInput): {
     return { state: null, outcome: { status: "elsewhere", candidateId: known.id, name: known.name, campaignTitle: other?.jobAnalysis.title ?? "another campaign" } };
   }
   if (known) {
+    const details = input.page.section === "experience";
+    // A page can show less than an earlier read (the "Show all experiences"
+    // page has no about text): the person's own words and the larger years stay.
+    const ownWords = (known.experience ?? []).filter((line) => line.startsWith("In their words:"));
+    const experience = fields.experience ? [...new Set([...fields.experience, ...ownWords])] : known.experience;
+    const shown = [known.experienceShown, fields.experienceShown].filter((x): x is NonNullable<typeof x> => Boolean(x));
+    const experienceShown = shown.length
+      ? { years: Math.max(...shown.map((x) => x.years)), ...(shown.some((x) => x.inRole) ? { inRole: Math.max(...shown.map((x) => x.inRole ?? 0)) } : {}) }
+      : undefined;
     const next: Candidate = {
       ...known,
-      currentTitle: fields.currentTitle || known.currentTitle,
-      currentCompany: fields.currentCompany || known.currentCompany,
-      location: fields.location || known.location,
+      // The profile page's headline, employer and place are newer than a
+      // search result's; the "Show all experiences" page has none of its own.
+      currentTitle: details ? known.currentTitle || fields.currentTitle : fields.currentTitle || known.currentTitle,
+      currentCompany: details ? known.currentCompany || fields.currentCompany : fields.currentCompany || known.currentCompany,
+      location: details ? known.location || fields.location : fields.location || known.location,
       techStack: [...new Set([...known.techStack, ...fields.techStack])],
-      ...(fields.experience ? { experience: fields.experience } : {}),
-      ...(fields.experienceShown ? { experienceShown: fields.experienceShown } : {}),
+      ...(experience ? { experience } : {}),
+      ...(experienceShown ? { experienceShown } : {}),
       recentActivity: fields.recentActivity,
     };
     const { score, breakdown } = scoreCandidate(next, jd, weights);
@@ -248,7 +288,7 @@ export function clipProfileIntoState(state: WorkspaceState, input: ClipInput): {
       type: "sourcing", title: `Updated ${known.name} from LinkedIn`, notes: "Read from the LinkedIn page the recruiter had open (browser extension).",
       outcome: "1 updated", campaignId: campaign.id, linkedEntityType: "candidate", linkedEntityId: known.id,
     }), campaign.id);
-    return { state: after, outcome: { status: "updated", candidateId: known.id, name: known.name } };
+    return { state: after, outcome: { status: "updated", candidateId: known.id, name: known.name, ...(note ? { note } : {}) } };
   }
 
   const at = now.toISOString();
@@ -298,5 +338,5 @@ export function clipProfileIntoState(state: WorkspaceState, input: ClipInput): {
     type: "sourcing", title: `Added ${candidate.name} from LinkedIn`, notes: "Read from the LinkedIn page the recruiter had open (browser extension).",
     outcome: "1 accepted", campaignId: campaign.id, linkedEntityType: "candidate", linkedEntityId: candidate.id,
   }), campaign.id);
-  return { state: after, outcome: { status: "added", candidateId: candidate.id, name: candidate.name } };
+  return { state: after, outcome: { status: "added", candidateId: candidate.id, name: candidate.name, ...(note ? { note } : {}) } };
 }

@@ -146,11 +146,45 @@ test("the add route is the extension's, checks erasures, and never queues a Link
   const { readFileSync } = await import("node:fs");
   const source = readFileSync("src/app/api/linkedin/bridge/clip/route.ts", "utf8");
   assert.match(source, /requireBridgeExtension\(req, "clip"/);
-  assert.match(source, /candidate_erasure_tombstone_exists/);
+  // Erased people: the database trigger refuses the save (errcode 23514);
+  // the lookup function is not callable by the service role.
+  assert.match(source, /isErasureRefusal\(error\)/);
+  assert.doesNotMatch(source, /svc\.rpc\("candidate_erasure_tombstone_exists"/);
+  const { isErasureRefusal, WorkspaceSaveError } = await import("../src/lib/agents/server/workspace-errors");
+  assert.equal(isErasureRefusal(new WorkspaceSaveError("23514", "candidate erasure tombstone blocks identifier reimport")), true);
+  assert.equal(isErasureRefusal(new WorkspaceSaveError("23514", "another check")), false);
+  assert.equal(isErasureRefusal(new Error("Workspace could not be saved.")), false);
   assert.match(source, /canonicalLinkedInProfileUrl\(body\.page\.url\)/);
   assert.doesNotMatch(source, /linkedin_bridge_outbox|linkedin_bridge_contacts|requireBridgeUser/);
   const background = readFileSync("extensions/linkedin-bridge/background.js", "utf8");
   // Only the popup asks for a clip, and only the open tab is read: no LinkedIn request.
   assert.match(background, /case "clip-add":\n\s+if \(fromTab\) return \{ ok: false \};/);
   assert.match(background, /func: readOpenProfilePage/);
+});
+
+test("\"Show all experiences\": the profile page says how many jobs it hides, the details page completes the history", () => {
+  const { state, campaignId } = devopsState();
+  const lines = [...PAGE];
+  lines.splice(lines.indexOf("Show all 5 experiences"), 1, "Show all 6 experiences");
+  const first = clipProfileIntoState(state, { campaignId, page: { ...page, lines }, lawfulBasis: "consent", now: NOW });
+  assert.equal(first.outcome.status, "added");
+  assert.match((first.outcome as { note?: string }).note ?? "", /shows 4 of 6 jobs: open "Show all experiences"/);
+  const known = first.state!.candidates[0]!;
+  // The details page: a heading, then every job; no top card, no about text.
+  const details = {
+    url: page.url, section: "experience" as const, title: "(2) Experience | Mika Fixture | LinkedIn", name: "",
+    lines: ["Experience", ...PAGE.slice(PAGE.indexOf("Experience") + 1, PAGE.indexOf("Show all 5 experiences")),
+      "Ingénieur réseau", "Delta · Full-time", "Jan 2012 - Aug 2014 · 2 yrs 8 mos", "Grenoble, Auvergne-Rhône-Alpes, France",
+      "Stagiaire", "Delta · Internship", "Jan 2011 - Jun 2011 · 6 mos"],
+  };
+  assert.equal(readProfilePage(details, NOW).name, "Mika Fixture");
+  assert.equal(readProfilePage(details, NOW).jobs.length, 6);
+  const again = clipProfileIntoState(first.state!, { campaignId, page: details, lawfulBasis: "consent", now: NOW });
+  assert.equal(again.outcome.status, "updated");
+  const updated = again.state!.candidates.find((c) => c.id === known.id)!;
+  assert.equal(updated.experience!.filter((l) => !l.startsWith("In their words")).length, 6);
+  assert.ok(updated.experience!.some((l) => l.startsWith("In their words:")), "the about text read earlier stays");
+  assert.equal(updated.experienceShown!.inRole, 10);
+  assert.equal(updated.location, known.location, "a page without a place keeps the known one");
+  assert.equal(updated.currentTitle, known.currentTitle);
 });

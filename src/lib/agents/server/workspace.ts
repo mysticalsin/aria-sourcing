@@ -9,6 +9,9 @@
 import "server-only";
 import type { WorkspaceState } from "@/lib/types";
 import { stripSharedRole } from "@/lib/live-role-authority";
+import { WorkspaceSaveError } from "./workspace-errors";
+
+export { WorkspaceSaveError, isErasureRefusal } from "./workspace-errors";
 import type { Svc } from "./authority";
 
 export interface WorkspaceVersion {
@@ -43,7 +46,7 @@ export async function mutateWorkspace(
       .eq("updated_at", current.updatedAt)
       .select("updated_at")
       .maybeSingle();
-    if (error) throw new Error("Workspace could not be saved.");
+    if (error) throw new WorkspaceSaveError(error.code, error.message);
     if (data) return next;
   }
   throw new Error("Workspace changed repeatedly; the agent will retry on its next tick.");

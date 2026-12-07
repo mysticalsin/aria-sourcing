@@ -56,6 +56,8 @@ export async function readOpenProfilePage() {
   const heading = main.querySelector("h1");
   return {
     url: location.href,
+    // "Show all experiences" opens /in/<id>/details/experience/: every job.
+    section: /\/details\/experience\/?/.test(location.pathname) ? "experience" : undefined,
     title: document.title,
     name: heading ? (heading.innerText || heading.textContent || "").trim() : "",
     lines: lines.map((line) => String(line).replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 3000),

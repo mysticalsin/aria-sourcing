@@ -278,7 +278,13 @@ async function addOpenProfile(tabId, campaignId, lawfulBasis) {
     action: "add",
     campaignId,
     lawfulBasis,
-    page: { url, name: String(page.name || "").slice(0, 200), title: String(page.title || "").slice(0, 400), lines: cleanLines(page.lines) },
+    page: {
+      url,
+      ...(page.section === "experience" ? { section: "experience" } : {}),
+      name: String(page.name || "").slice(0, 200),
+      title: String(page.title || "").slice(0, 400),
+      lines: cleanLines(page.lines),
+    },
   });
 }
 

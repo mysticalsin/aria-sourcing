@@ -9,7 +9,7 @@
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { validateBody } from "@/lib/api/validate";
-import { mutateWorkspace, readWorkspace } from "@/lib/agents/server/workspace";
+import { isErasureRefusal, mutateWorkspace, readWorkspace } from "@/lib/agents/server/workspace";
 import { okJson, requireBridgeExtension, serverError } from "@/lib/linkedin-bridge/server";
 import { canonicalLinkedInProfileUrl } from "@/lib/sourcing/claude-web-search";
 import { campaignAllowsManualCandidateIntake } from "@/lib/sourcing/campaign-lifecycle";
@@ -27,6 +27,8 @@ const ClipSchema = z.discriminatedUnion("action", [
     lawfulBasis: z.enum(CANDIDATE_LAWFUL_BASES),
     page: z.object({
       url: z.string().max(400),
+      /** The "Show all experiences" page (/in/<id>/details/experience/). */
+      section: z.literal("experience").optional(),
       name: z.string().max(200).optional(),
       title: z.string().max(400).optional(),
       lines: z.array(z.string().max(2000)).max(MAX_PAGE_LINES),
@@ -56,14 +58,6 @@ export async function POST(req: NextRequest) {
 
   const url = canonicalLinkedInProfileUrl(body.page.url);
   if (!url) return okJson({ outcome: { status: "refused", reason: "This page is not a LinkedIn profile." } satisfies ClipOutcome });
-  // A person who asked for their data to be erased is never added again.
-  const { data: erased, error: erasureError } = await svc.rpc("candidate_erasure_tombstone_exists", {
-    p_workspace_id: account.workspace_id, p_identifier_kind: "linkedin", p_value: url,
-  });
-  if (erasureError) return serverError("The erasure register could not be checked.");
-  if (erased === true) {
-    return okJson({ outcome: { status: "refused", reason: "This person asked for their data to be erased: ARIA does not add them again." } satisfies ClipOutcome });
-  }
 
   let outcome: ClipOutcome = { status: "refused", reason: "Not added." };
   try {
@@ -72,7 +66,15 @@ export async function POST(req: NextRequest) {
       outcome = result.outcome;
       return result.state;
     });
-  } catch {
+  } catch (error) {
+    // A person who asked for their data to be erased is never added again:
+    // the database refuses the save (workspace_state trigger), the final
+    // guard. (Its lookup function is not callable by the service role, so it
+    // is not asked first: shift 477, "The erasure register could not be
+    // checked".)
+    if (isErasureRefusal(error)) {
+      return okJson({ outcome: { status: "refused", reason: "This person asked for their data to be erased: ARIA does not add them again." } satisfies ClipOutcome });
+    }
     return serverError("The candidate could not be saved. Try again.");
   }
   return okJson({ outcome });

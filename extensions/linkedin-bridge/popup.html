@@ -53,19 +53,31 @@
       </section>
 
       <p id="alert" class="alert" role="status" hidden></p>
-      <section id="clip" class="clip" hidden aria-labelledby="clip-heading">
-        <h2 id="clip-heading">This LinkedIn profile</h2>
-        <label for="clip-campaign">Add to campaign</label>
-        <select id="clip-campaign"></select>
-        <label for="clip-basis">Legal basis</label>
-        <select id="clip-basis">
-          <option value="legitimate_interest">Legitimate interest</option>
-          <option value="consent">Consent</option>
-        </select>
-        <button id="clip-add" class="primary" type="button"><span class="spinner" hidden></span><span class="clip-label">Add to ARIA</span></button>
-        <p id="clip-result" class="clip-result" role="status" hidden></p>
-        <p class="hint">Reads this page only, as you see it: no request to LinkedIn.</p>
-      </section>
+      <details id="clip" class="clip" hidden>
+        <summary>
+          <span class="clip-badge" aria-hidden="true">+</span>
+          <span class="clip-head">
+            <span class="clip-title">Add this profile to ARIA</span>
+            <span id="clip-person" class="clip-person"></span>
+          </span>
+          <span class="clip-chev" aria-hidden="true">›</span>
+        </summary>
+        <div class="clip-body">
+          <label for="clip-campaign">Campaign</label>
+          <select id="clip-campaign"></select>
+          <fieldset class="clip-basis">
+            <legend>Legal basis</legend>
+            <label><input type="radio" name="clip-basis" value="legitimate_interest" checked /><span>Legitimate interest</span></label>
+            <label><input type="radio" name="clip-basis" value="consent" /><span>Consent</span></label>
+          </fieldset>
+          <button id="clip-add" class="primary" type="button"><span class="spinner" hidden></span><span class="clip-label">Add to campaign</span></button>
+          <div id="clip-result" class="clip-result" role="status" hidden>
+            <span class="clip-result-text"></span>
+            <button id="clip-open" class="clip-link" type="button" hidden>Open in ARIA</button>
+          </div>
+          <p class="hint">Reads only the page open in this tab, as you see it. No request to LinkedIn.</p>
+        </div>
+      </details>
 
       <div class="actions">
         <button id="open" class="primary" type="button">Open candidates in ARIA</button>

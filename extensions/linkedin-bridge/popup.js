@@ -128,30 +128,41 @@ async function openAria(path) {
 }
 
 // ── "Add to ARIA": the LinkedIn profile open in the active tab ─────────────
+// Folded by default; opens on a click. Nothing is read before "Add".
 
 let clipTabId = null;
 let clipCampaignId = null;
 
-function showClipResult(text, error = false) {
-  const el = $("clip-result");
-  el.hidden = !text;
-  el.className = `clip-result${error ? " err" : ""}`;
-  el.textContent = text;
+function showClipResult(text, error = false, openLink = false) {
+  const box = $("clip-result");
+  box.hidden = !text;
+  box.className = `clip-result${error ? " err" : ""}`;
+  box.querySelector(".clip-result-text").textContent = text;
+  $("clip-open").hidden = !openLink;
 }
 
 const PROFILE_PAGE = /^https:\/\/(?:www\.|[a-z]{2}\.)?linkedin\.com\/in\/[A-Za-z0-9%_-]{3,100}\/?/;
+
+/** "(3) Mika Fixture | LinkedIn", "Experience | Mika Fixture | LinkedIn" -> "Mika Fixture". */
+function personFromTitle(title) {
+  return String(title || "").replace(/^\(\d+\+?\)\s*/, "").split(" | ")
+    .map((part) => part.trim())
+    .filter((part) => part && !/^(?:linkedin|experience|expérience|education|formation|skills|compétences)$/i.test(part))[0] || "";
+}
 
 async function initClip() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab || !PROFILE_PAGE.test(tab.url || "")) return;
   clipTabId = tab.id;
   $("clip").hidden = false;
+  $("clip-person").textContent = personFromTitle(tab.title) || "LinkedIn profile";
   const answer = await chrome.runtime.sendMessage({ type: "clip-campaigns" }).catch(() => null);
   const select = $("clip-campaign");
   select.replaceChildren();
-  const campaigns = (answer && answer.ok && Array.isArray(answer.campaigns)) ? answer.campaigns : [];
+  const campaigns = answer && answer.ok && Array.isArray(answer.campaigns) ? answer.campaigns : [];
   if (!campaigns.length) {
     $("clip-add").disabled = true;
+    select.disabled = true;
     showClipResult(answer && answer.error ? answer.error : "No open campaign in ARIA.", true);
     return;
   }
@@ -167,23 +178,29 @@ async function initClip() {
 $("clip-add").addEventListener("click", async () => {
   const button = $("clip-add");
   const campaignId = $("clip-campaign").value;
-  if (!campaignId || clipTabId === null) return;
+  const basis = document.querySelector('input[name="clip-basis"]:checked');
+  if (!campaignId || clipTabId === null || !basis) return;
   button.disabled = true;
   button.querySelector(".spinner").hidden = false;
   button.querySelector(".clip-label").textContent = "Reading the page…";
   showClipResult("");
-  const answer = await chrome.runtime.sendMessage({ type: "clip-add", tabId: clipTabId, campaignId, lawfulBasis: $("clip-basis").value }).catch((err) => ({ ok: false, error: String(err) }));
+  const answer = await chrome.runtime
+    .sendMessage({ type: "clip-add", tabId: clipTabId, campaignId, lawfulBasis: basis.value })
+    .catch((err) => ({ ok: false, error: String(err) }));
   button.disabled = false;
   button.querySelector(".spinner").hidden = true;
-  button.querySelector(".clip-label").textContent = "Add to ARIA";
+  button.querySelector(".clip-label").textContent = "Add to campaign";
   const outcome = answer && answer.ok ? answer.outcome : null;
   if (!outcome) return showClipResult((answer && answer.error) || "ARIA did not answer.", true);
   clipCampaignId = campaignId;
-  if (outcome.status === "added") showClipResult(`${outcome.name} added. Open the campaign's candidates to see the score and work history.`);
-  else if (outcome.status === "updated") showClipResult(`${outcome.name} was already in this campaign: profile completed from this page.`);
+  const note = outcome.note ? ` ${outcome.note}` : "";
+  if (outcome.status === "added") showClipResult(`${outcome.name} added, with the work history shown on the page.${note}`, false, true);
+  else if (outcome.status === "updated") showClipResult(`${outcome.name} was already in this campaign: profile completed from this page.${note}`, false, true);
   else if (outcome.status === "elsewhere") showClipResult(`${outcome.name} is already in “${outcome.campaignTitle}”: not added twice.`, true);
   else showClipResult(outcome.reason || "Not added.", true);
 });
+
+$("clip-open").addEventListener("click", () => void openAria(`/candidates?campaign=${encodeURIComponent(clipCampaignId || "")}`));
 
 $("open").addEventListener("click", () => void openAria(clipCampaignId ? `/candidates?campaign=${encodeURIComponent(clipCampaignId)}` : "/candidates"));
 $("settings-link").addEventListener("click", () => void openAria("/settings?tab=integrations#linkedin"));
