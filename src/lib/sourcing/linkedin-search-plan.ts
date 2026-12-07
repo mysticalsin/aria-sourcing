@@ -97,9 +97,31 @@ export function experienceQueries(titles: string[], place: string): string[] {
     });
 }
 
+/**
+ * Searches for people who state their years in the job, from the brief's
+ * minimum: "plus de 10 ans en tant qu'ingénieur DevOps", "15 ans
+ * d'expérience comme ingénieur DevOps" ("10 years as a DevOps Engineer").
+ * A profile that hides its job titles from the public page still shows
+ * what its owner wrote (about text, posts): shift 477, the owner's own page
+ * names his trade only in a post ("Après plus de 10 ans en tant
+ * qu'ingénieur DevOps"). In the brief title's language.
+ */
+export function seniorityQueries(title: string, place: string, minYears: number | null | undefined): string[] {
+  if (!title) return [];
+  const where = place ? ` ${clean(place, 60)}` : "";
+  const french = FRENCH_TITLE.test(title);
+  const phrase = french ? title[0]!.toLowerCase() + title.slice(1) : title;
+  const years = typeof minYears === "number" && minYears >= 3 && minYears <= 30 ? Math.round(minYears) : null;
+  const queries: string[] = [];
+  if (years) queries.push(french ? `"${years} ans" "${phrase}"${where}` : `"${years} years" "${phrase}"${where}`);
+  queries.push(french ? `"ans d'expérience" "${phrase}"${where}` : `"years of experience" "${phrase}"${where}`);
+  return queries;
+}
+
 export interface SearchPlanInput {
   reviewedQuery: string;
   jd: Pick<JobAnalysis, "title" | "requiredSkills" | "location" | "locationType" | "regions"> & {
+    minYearsExperience?: number | null;
     titleVariants?: string[];
     searchRadiusKm?: number | null;
   };
@@ -148,7 +170,11 @@ export function linkedInSearchPlan(input: SearchPlanInput): { searches: string[]
   }
   // The experience searches run every time (a "Title City" search ranks a
   // page without that headline too low); the other variants rotate.
-  const experience = experienceQueries(titles, places[0] ?? "");
+  // The role in the person's own words, then their stated years, then the
+  // first approved variant in the brief's language.
+  const own = experienceQueries(titles, places[0] ?? "");
+  const seniority = seniorityQueries(titles[0] ?? "", places[0] ?? "", jd.minYearsExperience);
+  const experience = [own[0], seniority[0], own[1], seniority[1]].filter((q): q is string => Boolean(q));
   const unique = [...new Set([...experience, ...variants].map((q) => q.trim()))].filter((q) => q && q !== input.reviewedQuery.trim());
   const fixed = unique.filter((q) => experience.includes(q));
   const rest = unique.filter((q) => !experience.includes(q));

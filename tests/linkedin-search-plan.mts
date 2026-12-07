@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { experienceQueries, linkedInSearchPlan, placePhrases, searchableRole, searcherLocation } from "../src/lib/sourcing/linkedin-search-plan";
+import { experienceQueries, linkedInSearchPlan, placePhrases, searchableRole, searcherLocation, seniorityQueries } from "../src/lib/sourcing/linkedin-search-plan";
 import { mapGithubCandidates, mapWebSearchCandidates, type CandidateMappingCampaign } from "../src/lib/sourcing/candidate-mappers";
 import { cleanSnippet, extractLead, looksLikeLocation, placeInText, structuredProfile } from "../src/lib/sourcing/web-leads";
 import { validateSourcingQuery } from "../src/lib/sourcing/query-policy";
@@ -187,10 +187,19 @@ test("styled-letter headlines never leave half a character (Postgres refuses it)
 test("experience searches replace company searches and always run", () => {
   const devops: JobAnalysis = { ...jd, title: "Ingénieur DevOps Senior (H/F)", location: "Lyon", requiredSkills: ["Kubernetes"], titleVariants: ["DevOps Engineer"] };
   devops.titleVariants = ["DevOps Engineer", "Ingénieur Cloud"];
-  const plan = linkedInSearchPlan({ reviewedQuery: '"Ingénieur DevOps" Lyon', jd: devops, budget: 8, offset: 3 });
+  devops.minYearsExperience = 10;
+  const plan = linkedInSearchPlan({ reviewedQuery: '"Ingénieur DevOps" Lyon', jd: devops, budget: 12, offset: 3 });
   // In the brief's language only: "as a DevOps Engineer" Lyon brought people
-  // abroad (live run, shift 477).
-  assert.deepEqual(plan.searches.slice(1, 3), [`"en tant qu'ingénieur DevOps" Lyon`, `"en tant qu'ingénieur Cloud" Lyon`]);
+  // abroad (live run, shift 477). The stated years come from the brief's minimum.
+  assert.deepEqual(plan.searches.slice(1, 5), [
+    `"en tant qu'ingénieur DevOps" Lyon`, `"10 ans" "ingénieur DevOps" Lyon`, `"en tant qu'ingénieur Cloud" Lyon`, `"ans d'expérience" "ingénieur DevOps" Lyon`,
+  ]);
+  // A small budget keeps the first two and room for a rotating variant.
+  const small = linkedInSearchPlan({ reviewedQuery: '"Ingénieur DevOps" Lyon', jd: devops, budget: 8, offset: 3 });
+  assert.deepEqual(small.searches.slice(1, 3), [`"en tant qu'ingénieur DevOps" Lyon`, `"10 ans" "ingénieur DevOps" Lyon`]);
+  assert.equal(small.searches.length, 1 + 5);
+  assert.deepEqual(seniorityQueries("Data Engineer", "Paris", 5), ['"5 years" "Data Engineer" Paris', '"years of experience" "Data Engineer" Paris']);
+  assert.deepEqual(seniorityQueries("Ingénieur DevOps", "", 1), [`"ans d'expérience" "ingénieur DevOps"`]);
   assert.ok(!plan.searches.some((q) => q.includes('"as a ')));
   for (const q of [...plan.searches, ...plan.jobSeekerSearches]) assert.ok(validateSourcingQuery("LinkedIn", q, { ...campaign, jobAnalysis: devops }).ok, q);
   assert.deepEqual(experienceQueries(["Chef de projet"], "Paris"), [`"en tant que chef de projet" Paris`]);

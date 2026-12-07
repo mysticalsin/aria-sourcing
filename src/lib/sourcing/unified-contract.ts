@@ -59,7 +59,10 @@ export const SOURCE_LABELS: Record<StoredSource, string> = {
  *  variants and two job-seeker searches (linkedin-search-plan.ts). Each search
  *  returns about ten results, of which the role and location checks keep part. */
 export function webSearchBudget(limit: number): number {
-  return Math.min(12, Math.max(6, Math.ceil(limit / 4) + 4));
+  // Up to 16 (was 12): the searches on the role in people's own words and on
+  // their stated years always run, and must leave room for the title, skill
+  // and town variants (shift 477).
+  return Math.min(16, Math.max(6, Math.ceil(limit / 4) + 4));
 }
 /** GitHub and Stack Overflow: each profile costs a call of a free quota. */
 export const GITHUB_MAX_LIMIT = 20;
