@@ -13,7 +13,7 @@ import {
   THead,
   TR,
 } from "@/components/ui";
-import { useCampaigns, useSettings } from "@/lib/store";
+import { useActions, useCampaigns, useSettings } from "@/lib/store";
 import {
   cn,
   formatTimeAgo,
@@ -21,7 +21,9 @@ import {
   toneForStage,
   type Tone,
 } from "@/lib/utils";
-import { applyConfidentiality, hasOutreachPurpose } from "@/lib/confidential";
+import { applyConfidentiality, hasOutreachPurpose, revealsOnOpen } from "@/lib/confidential";
+import { isCandidateErasureTombstone } from "@/lib/candidate-privacy";
+import { useLinkedInExtensionPaired } from "@/components/linkedin/candidate-linkedin";
 import { CandidateAvatar } from "@/components/candidates/candidate-avatar";
 import { ProvenanceChip } from "@/components/candidates/consent-passport";
 import { LinkedInBadge } from "@/components/linkedin/linkedin-badge";
@@ -76,6 +78,22 @@ export function CandidateTable({
   const campaigns = useCampaigns();
   const settings = useSettings();
   const confidentialityMode = Boolean(settings.confidentialityMode);
+  // Names, photos and links show under confidentiality mode when the user's
+  // reveal rule applies (a paired LinkedIn extension or "Reveal on open",
+  // owner 2026-12-07); the list is logged once, not one entry per person.
+  const actions = useActions();
+  const extensionPaired = useLinkedInExtensionPaired();
+  const shown = (c: Candidate) => hasOutreachPurpose(c.stage) || revealsOnOpen({
+    confidentialityMode, setting: Boolean(settings.revealOnOpen), extensionPaired, requested: false,
+    outreachPurpose: false, erased: isCandidateErasureTombstone(c),
+  });
+  const revealedCount = confidentialityMode ? candidates.filter((c) => !hasOutreachPurpose(c.stage) && shown(c)).length : 0;
+  const loggedCount = React.useRef(0);
+  React.useEffect(() => {
+    if (revealedCount <= loggedCount.current) return;
+    loggedCount.current = revealedCount;
+    actions.recordListReveal(revealedCount, "the candidates list");
+  }, [revealedCount, actions]);
   const campaignTitle = React.useMemo(() => {
     const map = new Map<string, string>();
     campaigns.forEach((c) => map.set(c.id, c.title));
@@ -105,7 +123,7 @@ export function CandidateTable({
     <ul className="space-y-2 sm:hidden" aria-label="Candidates">
       {candidates.map((c) => {
         const review = candidateReview(c, campaigns.find((campaign) => campaign.id === c.campaignId), settings);
-        const display = applyConfidentiality(c, { confidentialityMode, reveal: hasOutreachPurpose(c.stage) });
+        const display = applyConfidentiality(c, { confidentialityMode, reveal: shown(c) });
         return (
           <li key={c.id} className="flex items-start gap-3 rounded-2xl border border-line bg-surface p-3">
             {selectable && (
@@ -181,10 +199,10 @@ export function CandidateTable({
           const review = candidateReview(c, campaigns.find((campaign) => campaign.id === c.campaignId), settings);
           const flags = activeFlags(c.complianceFlags);
           const lastIso = c.lastContactedAt ?? c.createdAt;
-          const masked = confidentialityMode && !hasOutreachPurpose(c.stage);
+          const masked = confidentialityMode && !shown(c);
           const display = applyConfidentiality(c, {
             confidentialityMode,
-            reveal: hasOutreachPurpose(c.stage),
+            reveal: shown(c),
           });
           return (
             <TR

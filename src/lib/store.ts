@@ -4152,6 +4152,28 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     [commit, current],
   );
 
+  const recordListReveal = useCallback(
+    (count: number, where: string) => {
+      if (!(count > 0)) return;
+      commit((prev) =>
+        withActivity(
+          prev,
+          makeActivity({
+            type: "compliance",
+            title: "Candidate identities shown in a list",
+            notes: `${count} ${count === 1 ? "candidate" : "candidates"} shown with name, photo and profile link in ${where.slice(0, 80)} (LinkedIn extension paired or Reveal on open).`,
+            outcome: "Access logged",
+            campaignId: null,
+            linkedEntityType: null,
+            linkedEntityId: null,
+          }),
+          null,
+        ),
+      );
+    },
+    [commit],
+  );
+
   /* ---- API keys (secret stored server-side; never in client state) ------ */
 
   const saveApiKey = useCallback(
@@ -5476,6 +5498,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       acceptSkillLearning,
       updateSkillContent,
       recordPiiReveal,
+      recordListReveal,
       saveApiKey,
       testApiKey,
       removeApiKey,
@@ -5537,7 +5560,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       updateIntegration, toggleIntegrationMode, testIntegration,
       addSeat, deployAgents, updateSeat, setSeatStatus, connectSeatAccount, disconnectSeatAccount, toggleSeatLive, verifySeatDomain,
       addSuppression, removeSuppression, allocateOutreach,
-      runLearning, acceptSkillLearning, updateSkillContent, recordPiiReveal,
+      runLearning, acceptSkillLearning, updateSkillContent, recordPiiReveal, recordListReveal,
       saveApiKey, testApiKey, removeApiKey, setCurrentRole,
       updateAriaPrompt, addGuardrailRule, toggleGuardrailRule, removeGuardrailRule, askAria, runAriaPlan,
       addProvider, updateProvider, removeProvider, setDefaultProvider,

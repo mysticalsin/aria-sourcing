@@ -536,3 +536,12 @@ test("reveal on open: under confidentiality mode, by setting or a paired LinkedI
   const drawer = readFileSync("src/components/candidates/candidate-drawer.tsx", "utf8");
   assert.match(drawer, /if \(!open \|\| !autoReveal \|\| !candidateId \|\| autoRevealed\.current === candidateId\) return;\n\s+autoRevealed\.current = candidateId;\n\s+setRevealed\(true\);\n\s+actions\.recordPiiReveal\(candidateId\);/);
 });
+
+test("the candidates list shows names and photos by the same rule, with one audit entry for the list", () => {
+  const table = readFileSync("src/components/candidates/candidate-table.tsx", "utf8");
+  assert.match(table, /const shown = \(c: Candidate\) => hasOutreachPurpose\(c\.stage\) \|\| revealsOnOpen\(\{/);
+  assert.match(table, /erased: isCandidateErasureTombstone\(c\)/);
+  assert.match(table, /actions\.recordListReveal\(revealedCount, "the candidates list"\)/);
+  assert.doesNotMatch(table, /recordPiiReveal/, "a list does not write one activity per person (activities are capped at 300)");
+  assert.match(storeSource, /title: "Candidate identities shown in a list"/);
+});

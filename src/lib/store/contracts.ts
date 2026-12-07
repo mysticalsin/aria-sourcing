@@ -376,6 +376,9 @@ export interface WorkspaceActions {
 
   // confidentiality
   recordPiiReveal: (candidateId: string) => void;
+  /** A list showed candidates' names and photos by the user's reveal rule:
+   *  one audit entry for the list, not one per person (activities are capped). */
+  recordListReveal: (count: number, where: string) => void;
 
   // API keys + access control
   saveApiKey: (input: {
