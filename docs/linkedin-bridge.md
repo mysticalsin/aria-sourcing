@@ -130,8 +130,8 @@ Owner: "the scan uses the extension to get as much information as possible
 and score the candidates at best". It extends the 2026-11-06 rule (profile
 reads on first look, on click, daily for pending invitations).
 
-- The run form shows "Then read each profile in full with my LinkedIn" when
-  the user's extension is paired (checked by default). When the LinkedIn
+- Part of every scan when the user's extension is paired (owner: "transparent,
+  during the sourcing"): no option, no separate button. When the LinkedIn
   step of the scan is done, its profiles (best score first, 100 at most)
   are queued in `linkedin_bridge_profile_reads` (migration 0012) for that
   user's extension only (`src/lib/linkedin-bridge/scan-reads.ts`, the one
@@ -161,11 +161,14 @@ reads on first look, on click, daily for pending invitations).
 - The first live scan queued nothing: candidates carry the run's id
   (`sourceRunId = job.id`), the queue looked for the provider run id.
   Fixed (v0.5.2 / `readsForScan(..., [job.id, providerRunId])`).
-- "Read this campaign's profiles in full" (run panel, when paired): the
-  user's click queues the campaign's LinkedIn profiles not read yet, and
-  the failed ones again (`POST /api/linkedin/profile-reads`, same-origin,
-  for the clicking user's own extension). Candidates found before the
-  feature, or by a scan that queued nothing, get read this way.
+- The scan's progress covers both: one bar (the searches to 60 %, then the
+  reads), and a line in the manner of a thinking assistant: a turning
+  glyph, a verb that changes by phase every few seconds ("Combing
+  LinkedIn…", "Cross-checking roles…", "Tracing careers…"), then
+  "(1 min 30 s · search 6 of 14 · 58 profiles seen)" or "(3 of 10
+  profiles read in full)", the name of the person being read, and a hint
+  when the extension is offline or LinkedIn signed out
+  (`components/run/sourcing-scan.tsx`).
 - The read also keeps the profile photo when LinkedIn's image server
   (media.licdn.com, `profile-displayphoto`) serves it (`candidatePhotoUrl`);
   it is a signed URL that expires, the app then shows the initials.

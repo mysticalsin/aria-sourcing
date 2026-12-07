@@ -135,6 +135,8 @@ status: past-experience-sourcing-on-3010
   wiped (done; backup below), then a campaign built from his own LinkedIn
   profile to prove the sourcing can find him; up to $5 of Anthropic spend
   for that test (one-off, $4.54 used). Done: found.
+- Owner 2026-12-07 (shift 477): full reads are transparent and part of the
+  scan: no option, no button; one progress for searches then reads.
 - Owner 2026-12-07 (shift 477): "the scan uses the extension to get as much
   information as possible and score the candidates at best". Extends the
   2026-11-06 read rule: after a scan (opt-in box, checked by default when

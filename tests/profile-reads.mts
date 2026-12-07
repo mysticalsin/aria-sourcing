@@ -82,12 +82,14 @@ test("guards: the extension's routes only, the person asked for, no LinkedIn wri
   assert.match(poll, /!tasks\.some\(\(t\) => t\.op === "send" \|\| t\.op === "invite"\)/);
   assert.match(poll, /dailyCap: policy\.dailyLookupCap, lookupsToday: lookedUp/);
   const source = readFileSync("src/lib/linkedin-bridge/scan-reads.ts", "utf8");
-  assert.match(source, /s\.readFullProfiles && s\.providerRunId/);
+  // Part of every scan when the user's extension is paired: no option to tick.
+  assert.match(source, /s\.readFullProfiles !== false && s\.providerRunId/);
   assert.match(source, /userId: job\.actor_id/, "the scanning user's own extension reads");
   assert.match(source, /readsForScan\(state\.candidates \?\? \[\], job\.campaign_id, \[job\.id, step\.providerRunId!\]\)/);
   assert.match(readFileSync("src/app/api/source/campaign/route.ts", "utf8"), /try \{ await queueScanReads\(saved\); \} catch/);
   const panel = readFileSync("src/components/run/campaign-sourcing-panel.tsx", "utf8");
-  assert.match(panel, /fullReads\?\.paired && readFull \? \{ readFullProfiles: true \}/);
+  assert.doesNotMatch(panel, /type="checkbox"[^>]*readFull|Read this campaign&apos;s profiles in full/, "transparent: no box, no separate button");
+  assert.match(panel, /\(active \|\| readingPhase\) && <SourcingScan/);
   const migration = readFileSync("supabase/migrations/0012_linkedin_bridge_profile_reads.sql", "utf8");
   assert.match(migration, /force row level security/);
   assert.match(migration, /revoke all on public\.linkedin_bridge_profile_reads from public, anon, authenticated, authenticator/);
@@ -100,12 +102,21 @@ test("guards: the extension's routes only, the person asked for, no LinkedIn wri
   assert.match(poll, /moreReads,\n\s+readGapMs: READ_GAP_MS,/);
 });
 
-test("\"Read this campaign's profiles in full\": a person's click queues the campaign's profiles not read yet", async () => {
-  const { readsForCampaign } = await import("../src/lib/linkedin-bridge/profile-reads");
-  const candidates = [lead("a", { matchScore: 70 }), lead("b", { matchScore: 90 }), lead("c", { sourceRunId: undefined }), lead("d", { campaignId: "camp-2" })];
-  assert.deepEqual(readsForCampaign(candidates, "camp-1", new Set(["a"])).map((r) => r.candidateId), ["b", "c"]);
-  const route = readFileSync("src/app/api/linkedin/profile-reads/route.ts", "utf8");
-  // A signed-in person's same-origin click, for their own extension only.
-  assert.match(route, /requireBridgeUser\(req, \{ mutation: true \}\)/);
-  assert.match(route, /queueProfileReads\(svc, \{ workspaceId, userId, campaignId/);
+test("one progress for the whole scan: the searches, then the full reads, with words that change by phase", async () => {
+  const { PHASE_VERBS, scanFraction, scanPhase } = await import("../src/components/run/sourcing-scan");
+  const step = (progress: { searches: number; planned: number; seen: number } | null) =>
+    ({ source: "WebSearch", status: "running", progress: progress && { ...progress, startedAt: "2026-12-07T12:00:00Z" } }) as never;
+  assert.equal(scanPhase(step(null), null), "starting");
+  assert.equal(scanPhase(step({ searches: 3, planned: 12, seen: 30 }), null), "searching");
+  assert.equal(scanPhase(step({ searches: 12, planned: 12, seen: 110 }), null), "checking");
+  const reads = { done: 3, failed: 0, total: 10, waiting: 7, online: true, signedOut: false };
+  assert.equal(scanPhase(undefined, reads), "reading");
+  assert.equal(scanPhase(undefined, { ...reads, online: false }), "waitingExtension");
+  // The searches fill the bar to 60 % when the profiles will be read, the reads the rest.
+  const searching = scanFraction(step({ searches: 6, planned: 12, seen: 50 }), null, true);
+  assert.ok(searching > 0.2 && searching < 0.6, String(searching));
+  assert.ok(scanFraction(step({ searches: 12, planned: 12, seen: 110 }), null, true) <= 0.6);
+  assert.equal(scanFraction(undefined, reads, true), 0.6 + 0.4 * 0.3);
+  assert.ok(scanFraction(step({ searches: 12, planned: 12, seen: 110 }), null, false) <= 0.95);
+  for (const verbs of Object.values(PHASE_VERBS)) assert.ok(verbs.length >= 1 && verbs.every((v) => v.length <= 40));
 });

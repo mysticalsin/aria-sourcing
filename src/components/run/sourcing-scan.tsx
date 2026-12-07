@@ -39,13 +39,13 @@ const DOTS: Dot[] = (() => {
   return dots;
 })();
 
-/** Re-renders every second while mounted (the elapsed time). */
-function useNow(): number {
+/** Re-renders every `ms` while mounted. */
+function useNow(ms = 1000): number {
   const [now, setNow] = React.useState(() => Date.now());
   React.useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    const timer = setInterval(() => setNow(Date.now()), ms);
     return () => clearInterval(timer);
-  }, []);
+  }, [ms]);
   return now;
 }
 
@@ -54,26 +54,91 @@ function elapsedLabel(ms: number): string {
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
 }
 
-/** What the running step is doing now, from its live progress (the web
- *  search streams it: owner 2026-12-07, "0 profiles" for minutes). */
-function stage(step: PublicSourcingJob["steps"][number]): string {
-  const p = step.progress;
-  if (!p) return `Scanning ${SOURCE_LABELS[step.source]}`;
-  if (p.searches === 0) return "Starting the LinkedIn searches";
-  if (p.planned > 0 && p.searches < p.planned) return `LinkedIn search ${p.searches} of ${p.planned}`;
-  return "Reading the profiles found: role, place, years";
+/** The full reads of the scan's profiles by the user's extension. */
+export interface ScanReads {
+  done: number;
+  failed: number;
+  total: number;
+  waiting: number;
+  /** Who is being read now. */
+  currentName?: string;
+  online?: boolean;
+  signedOut?: boolean;
 }
 
-export function SourcingScan({ job }: { job: PublicSourcingJob }) {
+export type ScanPhase = "starting" | "searching" | "checking" | "reading" | "waitingExtension";
+
+/** Words for each phase, in the manner of a thinking assistant: they
+ *  change every few seconds while the work goes on (owner 2026-12-07). */
+export const PHASE_VERBS: Record<ScanPhase, string[]> = {
+  starting: ["Warming up", "Lining up the searches", "Reading the brief"],
+  searching: ["Combing LinkedIn", "Scouting", "Casting the net", "Sifting results", "Following leads", "Knocking on profiles"],
+  checking: ["Cross-checking roles", "Weighing experience", "Placing people on the map", "Matching skills", "Shortlisting"],
+  reading: ["Reading profiles", "Tracing careers", "Unrolling work histories", "Counting the years", "Taking notes"],
+  waitingExtension: ["Waiting for your LinkedIn extension"],
+};
+
+/** The phase of a scan: its live search progress, then the full reads. */
+export function scanPhase(step: PublicSourcingJob["steps"][number] | undefined, reads: ScanReads | null): ScanPhase {
+  if (step) {
+    const p = step.progress;
+    if (!p || p.searches === 0) return "starting";
+    return p.planned > 0 && p.searches < p.planned ? "searching" : "checking";
+  }
+  if (reads && reads.waiting > 0 && (!reads.online || reads.signedOut)) return "waitingExtension";
+  return "reading";
+}
+
+/** One bar for the whole scan: the searches (to 60 % when profiles will be
+ *  read in full, else to 95 %), then the reads. */
+export function scanFraction(step: PublicSourcingJob["steps"][number] | undefined, reads: ScanReads | null, readsExpected: boolean): number {
+  const searchShare = readsExpected ? 0.6 : 0.95;
+  if (step) {
+    const p = step.progress;
+    if (!p || p.planned === 0) return 0.03;
+    return Math.min(searchShare, searchShare * ((p.searches + (p.searches >= p.planned ? 0.5 : 0)) / (p.planned + 1)) + 0.03);
+  }
+  if (!reads || reads.total === 0) return searchShare;
+  return Math.min(0.99, searchShare + (1 - searchShare) * ((reads.done + reads.failed) / reads.total));
+}
+
+const SPINNER = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"];
+
+/** The thinking glyph: it turns while the scan works, still under reduced motion. */
+function Spinner() {
+  const now = useNow(120);
+  return <>
+    <span aria-hidden className="inline-block w-4 text-center text-mantu-yellow motion-reduce:hidden">{SPINNER[Math.floor(now / 120) % SPINNER.length]}</span>
+    <span aria-hidden className="hidden w-4 text-center text-mantu-yellow motion-reduce:inline-block">✻</span>
+  </>;
+}
+
+export function SourcingScan({ job, reads = null, readsExpected = false }: { job: PublicSourcingJob; reads?: ScanReads | null; readsExpected?: boolean }) {
   const now = useNow();
   const step = job.steps.find((s) => ["queued", "starting", "running"].includes(s.status));
-  if (!step) return null;
-  const found = job.steps.reduce((sum, s) => sum + s.found, 0);
-  const p = step.progress;
-  const seen = p ? p.seen : found;
-  const fraction = p && p.planned > 0 ? Math.min(0.95, (p.searches + (p.searches >= p.planned ? 1 : 0)) / (p.planned + 1)) : null;
+  if (!step && !(reads && reads.waiting > 0)) return null;
+  const web = job.steps.find((s) => s.source === "WebSearch");
+  const p = (step ?? web)?.progress ?? null;
+  const phase = scanPhase(step, reads);
+  const verbs = PHASE_VERBS[phase];
+  const verb = verbs[Math.floor(now / 2600) % verbs.length];
+  const startedAt = p ? Date.parse(p.startedAt) : Date.parse(job.createdAt);
+  const details: string[] = [elapsedLabel(now - startedAt)];
+  if (phase === "searching" || phase === "checking") {
+    if (p && p.planned > 0) details.push(phase === "searching" ? `search ${p.searches} of ${p.planned}` : `${p.planned} searches done`);
+    details.push(`${p?.seen ?? 0} profiles seen`);
+  } else if (phase === "reading" || phase === "waitingExtension") {
+    if (reads) details.push(`${reads.done} of ${reads.total} profiles read in full`);
+    if (phase === "reading") details.push("about 15-20 s each");
+  }
+  const lead = phase === "reading" && reads?.currentName ? `Reading ${reads.currentName}'s profile` : verb;
+  const hint = phase === "waitingExtension"
+    ? (reads?.signedOut ? "LinkedIn is signed out in Chrome: sign in to go on." : "Open Chrome with LinkedIn signed in: the reads go on there.")
+    : phase === "reading" ? "Each profile is read in full with your LinkedIn: every job with its dates, the place, the photo, then scored again."
+      : "The profiles are saved when the searches end.";
+  const fraction = scanFraction(step, reads, readsExpected);
   return (
-    <div className="relative overflow-hidden rounded-2xl bg-ink text-paper animate-fade-in" data-sourcing-scan>
+    <div className="relative overflow-hidden rounded-2xl bg-ink text-paper animate-fade-in" data-sourcing-scan data-phase={phase}>
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid slice" className="block h-28 w-full" aria-hidden>
         {DOTS.map((d, i) => d.match
           ? <circle key={i} cx={d.x} cy={d.y} r={3.2} className="sourcing-scan-match" style={{ animationDelay: `${d.delay.toFixed(2)}s` }} />
@@ -82,21 +147,18 @@ export function SourcingScan({ job }: { job: PublicSourcingJob }) {
       <div className="sourcing-scan-sweep pointer-events-none absolute inset-0" aria-hidden>
         <div className="h-full w-1/5 bg-gradient-to-r from-transparent via-violet/30 to-transparent" />
       </div>
-      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-ink via-ink/80 to-transparent px-4 pb-3 pt-8 text-sm">
-        <div className="flex items-end justify-between gap-3">
-          <p className="flex items-center gap-2 font-semibold" aria-live="polite">
-            <span className="sourcing-scan-beacon h-2 w-2 rounded-full bg-mantu-yellow" aria-hidden />
-            {stage(step)}
-          </p>
-          <p className="tabular-nums text-paper/80">
-            {seen} {seen === 1 ? "profile" : "profiles"} {p ? "seen" : "found"}
-            {p ? ` · ${elapsedLabel(now - Date.parse(p.startedAt))}` : ""}
-          </p>
+      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-ink via-ink/85 to-transparent px-4 pb-3 pt-10 text-sm">
+        <p className="flex min-w-0 items-baseline gap-2 font-mono" aria-live="polite">
+          <Spinner />
+          <span className="truncate font-semibold text-paper">{lead}…</span>
+          <span className="shrink-0 tabular-nums text-paper/60">({details.join(" · ")})</span>
+        </p>
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-paper/15" role="progressbar" aria-label="Scan progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fraction * 100)}>
+          <div className="relative h-full overflow-hidden rounded-full bg-gradient-to-r from-violet via-electric to-mantu-yellow transition-[width] duration-700 ease-out" style={{ width: `${Math.round(fraction * 100)}%` }}>
+            <div className="sourcing-scan-shimmer absolute inset-0 motion-reduce:hidden" aria-hidden />
+          </div>
         </div>
-        {fraction !== null && <div className="mt-2 h-1 overflow-hidden rounded-full bg-paper/15" aria-hidden>
-          <div className="h-full rounded-full bg-mantu-yellow transition-[width] duration-700" style={{ width: `${Math.round(fraction * 100)}%` }} />
-        </div>}
-        {p && <p className="mt-1 text-xs text-paper/60">Usually 2 to 5 minutes. The profiles are saved when the searches end.</p>}
+        <p className="mt-1 text-xs text-paper/60">{hint}</p>
       </div>
     </div>
   );

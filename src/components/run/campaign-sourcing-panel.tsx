@@ -15,7 +15,7 @@ import { stackOverflowQuery } from "@/lib/sourcing/stack-overflow-tags";
 import type { Candidate } from "@/lib/types";
 import { Linkedin } from "lucide-react";
 import { CandidateAvatar } from "@/components/candidates/candidate-avatar";
-import { SourcingScan } from "@/components/run/sourcing-scan";
+import { SourcingScan, type ScanReads } from "@/components/run/sourcing-scan";
 
 const activeStep = (job: PublicSourcingJob) => job.steps.find((s) => ["queued", "starting", "running"].includes(s.status));
 const labels = { queued: "Waiting", starting: "Searching", running: "Searching", completed: "Complete", failed: "Failed", uncertain: "Needs review" };
@@ -53,11 +53,12 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
   const [stack, setStack] = React.useState(false);
   const [stackQuery, setStackQuery] = React.useState(() => stackOverflowQuery(campaign?.jobAnalysis.requiredSkills ?? []));
   const [limit, setLimit] = React.useState(6);
-  // Full profile reads by the user's LinkedIn extension after the scan
-  // (owner 2026-12-07). Offered when the extension is paired.
+  const current = runs.find((r) => r.status === "active") ?? runs[0];
+  const scanRunning = current?.status === "active";
+  // Full profile reads by the user's LinkedIn extension, part of the scan
+  // when the extension is paired (owner 2026-12-07: "transparent, during
+  // the sourcing"): no option; their progress is the scan's.
   const [fullReads, setFullReads] = React.useState<FullReadStatus | null>(null);
-  const [readFull, setReadFull] = React.useState(true);
-  const [readsTick, setReadsTick] = React.useState(0);
   const readsWaiting = (fullReads?.counts?.queued ?? 0) + (fullReads?.counts?.reading ?? 0) > 0;
   React.useEffect(() => {
     let stop = false;
@@ -71,24 +72,11 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
       }
     };
     void load();
-    // Every 10 s while reads wait (one goes every 15-20 s), else every 30 s.
-    const timer = setInterval(() => void load(), readsWaiting ? 10_000 : 30_000);
+    // Every 5 s while a scan runs or reads wait (one goes every 15-20 s),
+    // so the reads show as soon as the searches end; else every 30 s.
+    const timer = setInterval(() => void load(), readsWaiting || scanRunning ? 5_000 : 30_000);
     return () => { stop = true; clearInterval(timer); };
-  }, [campaignId, readsTick, readsWaiting]);
-  const [queueing, setQueueing] = React.useState(false);
-  const [queueNote, setQueueNote] = React.useState("");
-  async function readCampaignInFull() {
-    setQueueing(true); setQueueNote("");
-    try {
-      const response = await fetch("/api/linkedin/profile-reads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ campaignId }) });
-      const body = await response.json();
-      if (!response.ok || !body.ok) throw new Error(body.error || "The reads could not be queued.");
-      setQueueNote(body.queued ? `${body.queued} ${body.queued === 1 ? "profile" : "profiles"} queued for your extension.` : "Every profile of this campaign is already read or waiting.");
-      setReadsTick((t) => t + 1);
-    } catch (err) { setQueueNote(err instanceof Error ? err.message : "The reads could not be queued."); }
-    finally { setQueueing(false); }
-  }
-  const current = runs.find((r) => r.status === "active") ?? runs[0];
+  }, [campaignId, readsWaiting, scanRunning]);
   const enabled = can(role, "source") && workspaceStatus.phase === "ready";
   const liveRef = React.useRef(true);
   React.useEffect(() => { liveRef.current = true; return () => { liveRef.current = false; }; }, []);
@@ -173,7 +161,7 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
       // reloads the shared version and requires a fresh operator review.
       if (!(await flushWorkspace())) throw new Error("The workspace is saving or changed. Review the current brief and try again.");
       const sources: SourceChoice[] = [];
-      if (web) sources.push({ source: "WebSearch", query: webQuery.trim(), limit, ...(fullReads?.paired && readFull ? { readFullProfiles: true } : {}) });
+      if (web) sources.push({ source: "WebSearch", query: webQuery.trim(), limit });
       if (github) sources.push({ source: "GitHub", query: githubQuery.trim(), limit });
       if (stack) sources.push({ source: "StackOverflow", query: stackQuery.trim(), limit });
       launchKey.current ??= crypto.randomUUID();
@@ -197,6 +185,17 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
   const showForm = open || (loaded && !current);
   const campaignReady = campaignAllowsLiveSourcing(campaign.status) && evaluateNeedReadiness(campaign.jobAnalysis).ready;
   const active = current?.status === "active";
+  // After the searches, the scan goes on with the full reads of its profiles.
+  const readingPhase = Boolean(fullReads?.paired && readsWaiting && current && current.id === runs[0]?.id);
+  const readCounts = fullReads?.paired ? fullReads.counts : null;
+  const readingNow = fullReads?.readingCandidateId ? candidates.find((c) => c.id === fullReads.readingCandidateId) : undefined;
+  const scanReads: ScanReads | null = readCounts ? {
+    done: readCounts.done, failed: readCounts.failed,
+    total: readCounts.queued + readCounts.reading + readCounts.done + readCounts.failed,
+    waiting: readCounts.queued + readCounts.reading,
+    ...(readingNow ? { currentName: shortlistIdentity(readingNow, settings.confidentialityMode).name } : {}),
+    online: fullReads?.online, signedOut: Boolean(fullReads?.online && fullReads?.sessionPresent === false),
+  } : null;
   const newCandidates = current ? candidates.filter((c) => c.sourceRunId === current.id).slice(0, 5) : [];
   return <Card className="mb-6" id="campaign-sourcing">
     <CardBody className="space-y-5">
@@ -224,11 +223,7 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
             </ol>
             <p className="mt-1 text-xs text-muted">The title, the title variants approved on the brief and the key skills, with the place written as LinkedIn members write it. A new run starts on other variants to meet new people.</p>
           </details>}
-          {fullReads?.paired && <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" className="mt-1" checked={readFull} onChange={(e) => setReadFull(e.target.checked)} />
-            <span><span className="font-semibold">Then read each profile in full with my LinkedIn</span> (extension): every job with its dates, the place, the headline and the skills shown, then the score is updated.
-              <span className="block text-xs text-muted">About 15-20 seconds a profile while Chrome is open, up to {fullReads.dailyCap} profile views a day. Each read is a visit of the profile from your LinkedIn account.</span></span>
-          </label>}
+          {fullReads?.paired && <p className="text-xs text-muted">Your LinkedIn extension then reads each profile found in full, as part of the scan: every job with its dates, the place, the photo, and the score is updated. About 15-20 s a profile while Chrome is open, up to {fullReads.dailyCap} profile views a day from your account.</p>}
           <p className="text-xs text-muted">Claude searches public LinkedIn profiles indexed by a search engine, local results first. Profiles whose headline does not show the role (recruiters, students, other jobs) and profiles located outside the search area are left out, with the reason below; people looking for a job come first. No LinkedIn login. You get name, headline and profile link; contact details and experience stay to verify. Uses your Anthropic key: up to {Math.min(16, webSearchBudget(limit) + 5)} searches at $0.01 each, plus the tokens to read them.</p></>}
         <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={github} onChange={(e) => setGithub(e.target.checked)} />GitHub public profiles</label>
         {github && <Field label="GitHub search" htmlFor={`${idBase}-github`}><Input id={`${idBase}-github`} value={githubQuery} maxLength={256} onChange={(e) => setGithubQuery(e.target.value)} /></Field>}
@@ -240,11 +235,11 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
         <Button onClick={() => void start()} loading={busy} disabled={busy || !campaignReady || !loaded || (!web && !github && !stack) || (web && (!hasAnthropic || !webQuery.trim())) || (github && !githubQuery.trim()) || (stack && !stackQuery.trim()) || !Number.isInteger(limit) || limit < 1 || limit > 100}>Start reviewed search</Button>
       </div>}
       {current && <div aria-live="polite" className="space-y-3">
-        {active && <SourcingScan job={current} />}
+        {(active || readingPhase) && <SourcingScan job={current} reads={scanReads} readsExpected={Boolean(fullReads?.paired)} />}
         {current.steps.map((step) => <div key={step.source} className="rounded-xl border border-ink/10 p-3">
           <p className="font-semibold">{SOURCE_LABELS[step.source]} · {labels[step.status]} · limit {step.limit}</p>
           <p className="break-words text-xs text-muted">{step.query}</p>
-          <p className="mt-1 text-sm">{step.found} found · {step.added} added{step.toVerify > 0 ? ` (${step.added - step.toVerify} role shown, ${step.toVerify} to verify)` : ""} · {step.duplicates} duplicates{step.refreshed > 0 ? ` (${step.refreshed} completed)` : ""} · {step.excluded} excluded</p>
+          <p className="mt-1 text-sm">{step.found} found · {step.added} added{step.toVerify > 0 ? ` (${step.added - step.toVerify} role shown, ${step.toVerify} to verify)` : ""} · {step.duplicates} duplicates{step.refreshed > 0 ? ` (${step.refreshed} completed)` : ""} · {step.excluded} excluded{step.source === "WebSearch" && scanReads && scanReads.total > 0 ? ` · ${scanReads.done} read in full${scanReads.failed ? ` (${scanReads.failed} could not be read)` : ""}` : ""}</p>
           {step.exclusions.length > 0 && <details className="mt-1 text-xs text-muted"><summary className="cursor-pointer">Why {step.excluded} {step.excluded === 1 ? "profile was" : "profiles were"} left out</summary>
             <ul className="mt-1 space-y-0.5">{step.exclusions.map((x) => <li key={x.reason}>{x.count} × {x.reason}</li>)}</ul>
             {step.excludedProfiles.length > 0 && current?.id === runs[0]?.id && <div className="mt-2">
@@ -266,13 +261,6 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
         </div>}
         {active && !current.canAdvance && <p className="text-sm text-muted">The initiating operator must resume this search. An administrator can close it.</p>}
         {!active && <Button variant="secondary" onClick={onCandidates}>Review saved candidates</Button>}
-      </div>}
-      {fullReads?.paired && <div className="space-y-2" data-full-read-actions>
-        {fullReadTotal(fullReads) > 0 && <FullReadProgress status={fullReads} />}
-        <div className="flex flex-wrap items-center gap-3">
-          <Button variant="secondary" size="sm" loading={queueing} disabled={queueing} onClick={() => void readCampaignInFull()}>Read this campaign&apos;s profiles in full</Button>
-          <p className="text-xs text-muted">{queueNote || "With your LinkedIn extension: every job with its dates, the place, the photo; the scores are updated. Each read is a visit of the profile from your account."}</p>
-        </div>
       </div>}
       {newCandidates.length > 0 && <div className="space-y-2"><h3 className="text-sm font-semibold">Shortlist preview</h3>
         {newCandidates.map((c, i) => { const identity = shortlistIdentity(c, settings.confidentialityMode); return <div key={c.id} className="flex items-start gap-3 border-t border-ink/10 pt-2 text-sm animate-fade-in" style={{ animationDelay: `${i * 70}ms` }}>
@@ -296,22 +284,6 @@ interface FullReadStatus {
   sessionPresent?: boolean;
   dailyCap: number;
   counts: { queued: number; reading: number; done: number; failed: number; skipped: number };
+  readingCandidateId?: string | null;
 }
 
-const fullReadTotal = (s: FullReadStatus) => Object.values(s.counts ?? {}).reduce((a, b) => a + b, 0);
-
-/** How far the extension is in reading the scan's profiles in full. */
-function FullReadProgress({ status }: { status: FullReadStatus }) {
-  const { queued, reading, done, failed, skipped } = status.counts;
-  const waiting = queued + reading;
-  const total = fullReadTotal(status);
-  return <div className="rounded-xl border border-ink/10 p-3 text-sm" data-full-reads>
-    <p className="font-semibold">Full profiles read with your LinkedIn · {done}/{total - skipped}</p>
-    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-ink/10" aria-hidden><div className="h-full bg-electric transition-[width] duration-500" style={{ width: `${total ? Math.round(((done + failed + skipped) / total) * 100) : 0}%` }} /></div>
-    <p className="mt-1 text-xs text-muted">
-      {done} read{waiting ? ` · ${waiting} waiting (about 15-20 s each, up to ${status.dailyCap} a day)` : ""}{failed ? ` · ${failed} could not be read` : ""}{skipped ? ` · ${skipped} skipped` : ""}.
-      {waiting > 0 && !status.online ? " The extension is offline: open Chrome with LinkedIn signed in to go on." : ""}
-      {waiting > 0 && status.online && status.sessionPresent === false ? " LinkedIn is signed out in Chrome: sign in to go on." : ""}
-    </p>
-  </div>;
-}

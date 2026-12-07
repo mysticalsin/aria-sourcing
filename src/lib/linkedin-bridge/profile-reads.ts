@@ -66,12 +66,6 @@ export function readsForScan(candidates: Candidate[], campaignId: string, runIds
   return readsOf(candidates, (c) => c.campaignId === campaignId && Boolean(c.sourceRunId) && runs.has(c.sourceRunId!));
 }
 
-/** A campaign's LinkedIn profiles not read in full yet: what "Read this
- *  campaign's profiles in full" queues, on a person's click. */
-export function readsForCampaign(candidates: Candidate[], campaignId: string, alreadyRead: ReadonlySet<string>): { candidateId: string; publicId: string }[] {
-  return readsOf(candidates, (c) => c.campaignId === campaignId && !alreadyRead.has(c.id));
-}
-
 /** Queue reads for the scanning user's paired extension. Already queued or
  *  read profiles are left as they are. Returns how many were queued, or
  *  null when the user has no paired extension. */
@@ -150,12 +144,18 @@ export async function readsWaiting(svc: Svc, accountId: string): Promise<boolean
   return (count ?? 0) > 0;
 }
 
-/** Counts for one campaign, for the run panel. */
-export async function readCounts(svc: Svc, accountId: string, campaignId: string): Promise<Record<ProfileReadRow["status"], number>> {
-  const { data, error } = await svc.from("linkedin_bridge_profile_reads").select("status")
+/** Counts for one campaign, and the candidate being read now, for the
+ *  scan's progress. */
+export async function readCounts(svc: Svc, accountId: string, campaignId: string):
+  Promise<{ counts: Record<ProfileReadRow["status"], number>; readingCandidateId: string | null }> {
+  const { data, error } = await svc.from("linkedin_bridge_profile_reads").select("status, candidate_id")
     .eq("account_id", accountId).eq("campaign_id", campaignId).eq("page", "profile");
   if (error) throw new Error("linkedin_bridge_profile_reads read failed");
   const counts = { queued: 0, reading: 0, done: 0, failed: 0, skipped: 0 };
-  for (const row of (data as { status: ProfileReadRow["status"] }[] | null) ?? []) counts[row.status] += 1;
-  return counts;
+  let readingCandidateId: string | null = null;
+  for (const row of (data as { status: ProfileReadRow["status"]; candidate_id: string }[] | null) ?? []) {
+    counts[row.status] += 1;
+    if (row.status === "reading") readingCandidateId = row.candidate_id;
+  }
+  return { counts, readingCandidateId };
 }

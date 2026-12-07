@@ -398,6 +398,15 @@ body::before {
   animation: sourcing-scan-match 2.8s var(--ease-motion-out) infinite backwards;
 }
 .sourcing-scan-beacon { animation: sourcing-scan-beacon 1.4s ease-in-out infinite; }
+/* The progress bar's light, crossing what is done (reduced motion: none). */
+@keyframes sourcing-scan-shimmer {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+.sourcing-scan-shimmer {
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.45), transparent);
+  animation: sourcing-scan-shimmer 1.6s linear infinite;
+}
 
 /* Hide scrollbar utility (for chip rows / tabs) */
 .no-scrollbar::-webkit-scrollbar {
@@ -457,7 +466,8 @@ body::before {
   }
 
   /* Still frame: no sweep, the matches stay lit. */
-  .sourcing-scan-sweep {
+  .sourcing-scan-sweep,
+  .sourcing-scan-shimmer {
     display: none;
   }
   .sourcing-scan-match {
