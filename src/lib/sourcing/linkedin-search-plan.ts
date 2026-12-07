@@ -5,9 +5,10 @@
 // skills. Search engines read plain phrases better than a LinkedIn Recruiter
 // boolean, so these are short: a quoted title, a skill or two, a place.
 //
-// Two searches look at experience rather than headlines: people write their
-// past in their own words ("10 ans en tant qu'ingénieur DevOps", "8 years as
-// a DevOps Engineer"), on pages whose headline shows another job or none.
+// Up to two searches look at experience rather than headlines: people write
+// their past in their own words ("10 ans en tant qu'ingénieur DevOps", "8
+// years as a DevOps Engineer"), on pages whose headline shows another job or
+// none.
 //
 // Each run starts at a different point of the variant list (`offset`), so a
 // second run on the same campaign meets new people instead of the same first
@@ -78,19 +79,22 @@ export function defaultWebSearchQuery(jd: Pick<JobAnalysis, "title" | "requiredS
 const FRENCH_TITLE = /[àâçéèêëîïôûùüÿœ]|(?:^|\s)(?:chef|responsable|administrateur|administratrice|technicien|technicienne|analyste|architecte|directeur|directrice|gestionnaire|consultante|charg[ée]e?)(?=\s|$)/i;
 
 /** Searches for people who describe their experience in the role in their
- *  own words: "en tant qu'ingénieur DevOps" for a French title, "as a DevOps
- *  Engineer" for an English one, with the place. */
+ *  own words, in the language of the brief's title (the first): "en tant
+ *  qu'ingénieur DevOps" for a French one, "as a DevOps Engineer" for an
+ *  English one, for the title and the first variant in that language, with
+ *  the place. The other language is left out: "as a DevOps Engineer" Lyon
+ *  returned people abroad and a man named Lyon (shift 477). */
 export function experienceQueries(titles: string[], place: string): string[] {
   const where = place ? ` ${clean(place, 60)}` : "";
-  const queries: string[] = [];
-  const french = titles.find((t) => FRENCH_TITLE.test(t));
-  const english = titles.find((t) => !FRENCH_TITLE.test(t));
-  if (french) {
-    const title = french[0]!.toLowerCase() + french.slice(1);
-    queries.push(`"en tant ${/^[aeiouyàâéèêëîïôûùü]/i.test(title) ? `qu'${title}` : `que ${title}`}"${where}`);
-  }
-  if (english) queries.push(`"as ${/^[aeiou]/i.test(english) ? "an" : "a"} ${english}"${where}`);
-  return queries;
+  const french = Boolean(titles[0] && FRENCH_TITLE.test(titles[0]));
+  return titles
+    .filter((t) => FRENCH_TITLE.test(t) === french)
+    .slice(0, 2)
+    .map((t) => {
+      if (!french) return `"as ${/^[aeiou]/i.test(t) ? "an" : "a"} ${t}"${where}`;
+      const title = t[0]!.toLowerCase() + t.slice(1);
+      return `"en tant ${/^[aeiouyàâéèêëîïôûùü]/i.test(title) ? `qu'${title}` : `que ${title}`}"${where}`;
+    });
 }
 
 export interface SearchPlanInput {

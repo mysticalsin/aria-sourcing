@@ -167,12 +167,16 @@ export function extractLead(hit: SearchHit, platform: WebSearchPlatform): WebLea
     title = "";
   }
   const snippet = cleanSnippet(hit.snippet);
-  location ||= locationFromText(snippet) || placeInText(snippet);
+  // The page text a person reads; its structured data is read apart below.
+  const readable = withoutStructuredData(snippet);
+  location ||= locationFromText(readable) || placeInText(readable);
   // The jobs the page lists, past ones included. The current one gives the
   // title, employer and place a "Name - Company" page leaves out.
   const experience = platform === "LinkedIn" ? readExperience(snippet) : [];
   const yearsClaims = platform === "LinkedIn" ? readYearsClaims(snippet) : [];
   const now = experience.find((e) => e.current);
+  const data = platform === "LinkedIn" ? structuredProfile(snippet) : {};
+  if (!location && data.locality) location = data.locality;
   if (now) {
     const ownTitle = now.company ? now.title
       : company && now.title.endsWith(` ${company}`) ? now.title.slice(0, -company.length - 1).trim() : "";
@@ -180,11 +184,14 @@ export function extractLead(hit: SearchHit, platform: WebSearchPlatform): WebLea
     if (!company && now.company) company = now.company;
     if (!location && now.place) location = `${now.place} (current job)`;
   }
+  if (!title && data.jobTitle && looksLikeJobTitle(data.jobTitle)) title = data.jobTitle;
+  if (!company && data.employer) company = data.employer;
+  if (!location && data.employerPlace && isPlaceOnly(data.employerPlace)) location = `${data.employerPlace} (current job)`;
   // No headline in the title: use the snippet's first sentence only when it
   // reads like a job title; a bio sentence or a list of "similar profiles" is
   // not a headline.
-  if (!title) title = headlineFromSnippet(snippet);
-  const lead: WebLead = { name: clip(name, 160), title: clip(title, 200), company: clip(company, 160), url: hit.url, snippet: clip(snippet, 300) };
+  if (!title) title = headlineFromSnippet(readable);
+  const lead: WebLead = { name: clip(name, 160), title: clip(title, 200), company: clip(company, 160), url: hit.url, snippet: clip(readable, 300) };
   if (location) lead.location = clip(location, 120);
   const jobSeeking = detectJobSeeking(`${hit.title.replace(TITLE_SUFFIX_PATTERNS[platform], "")} · ${snippet}`);
   if (jobSeeking) lead.jobSeeking = jobSeeking;
@@ -221,6 +228,34 @@ export function cleanSnippet(text: string): string {
     .replace(/\\\|/g, "|")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/** The schema.org data a LinkedIn page carries, as Claude quotes it:
+ *  {"name":"…","jobTitle":["Ingénieur DevOps"],"worksFor":[{"name":"Groupe
+ *  SNCF","location":"Greater Lyon Area"}],"address":{"addressLocality":
+ *  "Lyon"}}. A quote is cut at about 150 characters, so each field is read
+ *  on its own; `worksFor` lists the current employers. */
+export function structuredProfile(text: string): { jobTitle?: string; employer?: string; employerPlace?: string; locality?: string } {
+  const value = (pattern: RegExp, from: string) => pattern.exec(from)?.[1]?.trim();
+  const worksFor = /"worksFor"\s*:\s*\[\s*\{([^{}\]]{0,400})/.exec(text)?.[1] ?? "";
+  const out = {
+    jobTitle: value(/"jobTitle"\s*:\s*\[?\s*"([^"\\]{2,120})"/, text),
+    employer: value(/"name"\s*:\s*"([^"\\]{1,120})"/, worksFor),
+    employerPlace: value(/"location"\s*:\s*"([^"\\]{1,120})"/, worksFor),
+    locality: value(/"addressLocality"\s*:\s*"([^"\\]{1,120})"/, text),
+  };
+  return Object.fromEntries(Object.entries(out).filter(([, v]) => v)) as typeof out;
+}
+
+/** Result text to show: the structured-data part of each quote left out. */
+function withoutStructuredData(text: string): string {
+  return text.split(" · ")
+    .map((part) => {
+      const at = part.search(/\{\s*"[\w@]+"\s*:/);
+      return at < 0 ? part : part.slice(0, at).replace(/[\s.…]+$/, "").trim();
+    })
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /** A place written anywhere in result text the way LinkedIn writes it:

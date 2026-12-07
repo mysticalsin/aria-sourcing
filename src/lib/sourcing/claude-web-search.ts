@@ -82,8 +82,8 @@ const SYSTEM = `You find candidates for a recruiter by searching public LinkedIn
 Rules:
 - Search only for the role in the request. Make every search listed in the request, exactly as written and in that order, then the job-seeker searches, exactly as written. If searches remain, at most two close variants: a synonym of the job title or a required skill, always with the location.
 - Never search on age, gender, ethnicity, religion, nationality, disability, family status, schools or universities.
-- When you are done, go through every profile the searches returned, including those whose title shows only a name and a company. Read the headline, the about text and the whole experience list, past jobs included: a person counts when their current job or a past job is this role.
-- For each person who counts, write one line with these quotes, each copied exactly from the search result: every experience entry that shows this job, current or past, with its dates, length and place as the page writes them (such as "Ingénieur DevOps Sopra Steria Feb 2020 - Present 4 years 11 months Lyon"); the about text or post where they state their years in the job, if any (such as "10 ans en tant qu'ingénieur DevOps"); then the location line (such as "Lyon, Auvergne-Rhône-Alpes, France" or "Greater Lyon Area"). With no experience entry shown, quote the headline or passage that shows the job.
+- When you are done, go through every profile the searches returned, one by one, including those whose title shows only a name and a company. Read the headline, the about text, the whole experience list (past jobs included) and the page's structured data ("jobTitle", "worksFor", "address"): a person counts when their current job or a past job is this role. Write a line for every person who counts, not a sample: a profile without a line is treated as unchecked.
+- For each person who counts, write one line with these quotes, each copied exactly from the search result: every experience entry that shows this job, current or past, with its dates, length and place as the page writes them (such as "Ingénieur DevOps Sopra Steria Feb 2020 - Present 4 years 11 months Lyon"); the about text or post where they state their years in the job, if any (such as "10 ans en tant qu'ingénieur DevOps"); then the location line (such as "Lyon, Auvergne-Rhône-Alpes, France" or "Greater Lyon Area") or the structured data that holds it (such as "addressLocality":"Lyon" or "worksFor":[{"name":"Groupe SNCF","location":"Greater Lyon Area"}]). With no experience entry shown, quote the headline or passage that shows the job.
 - Put first the people whose result says they are looking for a job, open to work or available ("Open to work", "En recherche", "Disponible"), and quote those words.
 - Leave out recruiters, students and interns (unless the role asks for them), people whose headline and experience list never show this job, and people whose result shows they live far from the requested location. Never invent a person, a title, a date, a place or a detail.`;
 
@@ -141,7 +141,10 @@ export async function searchLinkedInWithClaude(clearance: ProviderClearance, key
           model: request.model, max_tokens: 16000, system: SYSTEM, messages,
           tools: [{ type: "web_search_20250305", name: "web_search", max_uses: maxUses, allowed_domains: ["linkedin.com/in"],
             ...(userLocation ? { user_location: { type: "approximate", ...userLocation } } : {}) }],
-          ...(anthropicSupportsEffort(request.model) ? { output_config: { effort: "low" } } : {}),
+          // "low" wrote lines for about a fifth of 128 results (shift 477,
+          // 6.5k output tokens): the profiles left unquoted lose their
+          // experience, place and role evidence.
+          ...(anthropicSupportsEffort(request.model) ? { output_config: { effort: "medium" } } : {}),
         }) });
     } catch {
       return { ok: false, reason: "unavailable", status: 0, usage };

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { experienceQueries, linkedInSearchPlan, placePhrases, searchableRole, searcherLocation } from "../src/lib/sourcing/linkedin-search-plan";
 import { mapGithubCandidates, mapWebSearchCandidates, type CandidateMappingCampaign } from "../src/lib/sourcing/candidate-mappers";
-import { cleanSnippet, extractLead, looksLikeLocation, placeInText } from "../src/lib/sourcing/web-leads";
+import { cleanSnippet, extractLead, looksLikeLocation, placeInText, structuredProfile } from "../src/lib/sourcing/web-leads";
 import { validateSourcingQuery } from "../src/lib/sourcing/query-policy";
 import { DEFAULT_SCORING_WEIGHTS } from "../src/lib/scoring";
 import type { JobAnalysis } from "../src/lib/types";
@@ -186,11 +186,15 @@ test("styled-letter headlines never leave half a character (Postgres refuses it)
 
 test("experience searches replace company searches and always run", () => {
   const devops: JobAnalysis = { ...jd, title: "Ingénieur DevOps Senior (H/F)", location: "Lyon", requiredSkills: ["Kubernetes"], titleVariants: ["DevOps Engineer"] };
+  devops.titleVariants = ["DevOps Engineer", "Ingénieur Cloud"];
   const plan = linkedInSearchPlan({ reviewedQuery: '"Ingénieur DevOps" Lyon', jd: devops, budget: 8, offset: 3 });
-  assert.deepEqual(plan.searches.slice(1, 3), [`"en tant qu'ingénieur DevOps" Lyon`, '"as a DevOps Engineer" Lyon']);
+  // In the brief's language only: "as a DevOps Engineer" Lyon brought people
+  // abroad (live run, shift 477).
+  assert.deepEqual(plan.searches.slice(1, 3), [`"en tant qu'ingénieur DevOps" Lyon`, `"en tant qu'ingénieur Cloud" Lyon`]);
+  assert.ok(!plan.searches.some((q) => q.includes('"as a ')));
   for (const q of [...plan.searches, ...plan.jobSeekerSearches]) assert.ok(validateSourcingQuery("LinkedIn", q, { ...campaign, jobAnalysis: devops }).ok, q);
   assert.deepEqual(experienceQueries(["Chef de projet"], "Paris"), [`"en tant que chef de projet" Paris`]);
-  assert.deepEqual(experienceQueries(["Architect"], ""), ['"as an Architect"']);
+  assert.deepEqual(experienceQueries(["Architect", "Ingénieur Data", "Data Architect"], ""), ['"as an Architect"', '"as a Data Architect"']);
 });
 
 test("past jobs on the page: a \"Name - Company\" page is confirmed, a past role is said, an intern is left out", () => {
@@ -234,6 +238,20 @@ test("past jobs on the page: a \"Name - Company\" page is confirmed, a past role
   assert.deepEqual(mika.experienceShown, { years: 10, inRole: 10 });
   assert.match(mika.experience!.at(-1)!, /^In their words: "10 ans en tant qu'ingénieur DevOps/);
   assert.equal(mika.matchBreakdown.find((b) => b.key === "experience")!.score, 94);
+});
+
+test("the page's structured data gives employer and place, and is not shown as text", () => {
+  // Saved by the live run of shift 477 (name changed).
+  const snippet = 'Skilled DevOps Engineer with 5+ years of hands-on experience supporting, automating with… · Experience: Groupe SNCF · Education: Polytech Tours · ... {"name":"Yan X","sameAs":"https://fr.linkedin.com/in/yan-x","worksFor":[{"name":"Groupe SNCF","location":"Greater Lyon Area"},{"na';
+  assert.deepEqual(structuredProfile(snippet), { employer: "Groupe SNCF", employerPlace: "Greater Lyon Area" });
+  const lead = extractLead({ url: "https://www.linkedin.com/in/yan-x", title: "Yan X - Groupe SNCF | LinkedIn", snippet }, "LinkedIn");
+  assert.equal(lead.location, "Greater Lyon Area (current job)");
+  assert.equal(lead.snippet, "Skilled DevOps Engineer with 5+ years of hands-on experience supporting, automating with… · Experience: Groupe SNCF · Education: Polytech Tours");
+  assert.deepEqual(lead.yearsClaims?.map((c) => [c.years, c.experience]), [[5, true]]);
+  const fields = structuredProfile('{"@type":"Person","jobTitle":["Ingénieur DevOps","SRE"],"address":{"@type":"PostalAddress","addressLocality":"Villeurbanne"}}');
+  assert.deepEqual(fields, { jobTitle: "Ingénieur DevOps", locality: "Villeurbanne" });
+  const bare = extractLead({ url: "https://www.linkedin.com/in/zoe-x", title: "Zoe X - Acme | LinkedIn", snippet: '{"jobTitle":["Ingénieur DevOps"],"address":{"addressLocality":"Villeurbanne"}}' }, "LinkedIn");
+  assert.deepEqual([bare.title, bare.location, bare.snippet], ["Ingénieur DevOps", "Villeurbanne", ""]);
 });
 
 test("re-found profiles fill their blanks; a confirmed result promotes a profile to verify", async () => {

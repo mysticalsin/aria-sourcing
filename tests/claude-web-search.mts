@@ -103,7 +103,11 @@ test("each quote stays apart, a repeated quote counts once, and Claude is asked 
     const outcome = await searchLinkedInWithClaude(clearance(), "key", { query: skill, limit: 2, role: skill, location: "Lyon", model: "claude-sonnet-5-5", queryAllowed: allowed });
     assert.ok(outcome.ok);
     assert.equal(outcome.hits[0]!.snippet, `${skill} Engineer Acme Jan 2021 - Present 3 years · Developer Beta Mar 2017 - Dec 2020 3 years 10 months Lyon`);
-    const system = JSON.parse(String(calls[0]!.init.body)).system as string;
+    const body = JSON.parse(String(calls[0]!.init.body));
+    const system = body.system as string;
+    // "low" left four profiles in five unquoted on a live run (shift 477).
+    assert.equal(body.output_config?.effort, "medium");
+    assert.match(system, /Write a line for every person who counts, not a sample/);
     assert.match(system, /past jobs included/);
     assert.match(system, /every experience entry that shows this job, current or past, with its dates/);
   });
