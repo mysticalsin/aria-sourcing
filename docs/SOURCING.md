@@ -262,6 +262,34 @@ or city. What changed:
   is applied only by a click; approved title variants feed the search plan
   and count as the role for the query policy.
 
+### Live test on the owner's own profile (2026-12-04 to 12-07)
+
+Owner: "source me from my LinkedIn profile, at most $5, the sourcing must be
+reliable". Campaign "Ingénieur DevOps Senior" (Lyon, hybrid, CDI) written
+from his public profile; 10 runs, $4.54 of Anthropic spend.
+
+- He was found by the **target company** search ("DevOps" Mantu Lyon), not
+  by "Title City" searches: those surface the same ~150 profiles of the
+  area whatever the variant; a rare company name ranks him. Hence
+  `JobAnalysis.targetCompanies` (searched first, never a filter).
+- His public page is titled "Name - Mantu" with no headline, like about half
+  of LinkedIn results. Claude cites a passage showing the job when the
+  result content has one (his post "plus de 10 ans en tant qu'ingénieur
+  DevOps"); otherwise the profile is kept only on search evidence and marked
+  **"Role to verify"** (listed after confirmed profiles, filter "Role check").
+- Reading a run: "found" (results), "added (N role shown, M to verify)",
+  "duplicates (K completed)" (known profiles whose blanks were filled),
+  "excluded" with the reasons and, on the latest run only, the people left
+  out with their links.
+- Most results carry no cited place: the LinkedIn country page fills
+  "France (LinkedIn page)"; the search area is enforced by the searches
+  themselves, a stated place out of the area is excluded.
+- Bugs the live runs found and fixed: the brief lost its workplace with a
+  cloud parser; "CDI, temps plein" blocked creation; results beyond a cap of
+  100 were paid and dropped; a place regex backtracked exponentially; a
+  styled-letter headline cut in half made the save fail (Postgres refuses
+  lone surrogates); the page sidebar of other people was read as the person.
+
 ## 3. Signal-aware scoring
 
 `src/lib/scoring.ts` is the deterministic scorer: one /100 composite of six

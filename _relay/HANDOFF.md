@@ -1,59 +1,50 @@
 ---
 project: MSourcing / ARIA
-shift: 475
+shift: 476
 agent: claude-code
-updated: 2026-12-04
-status: presentation-polish-first-pass-on-3010
+updated: 2026-12-07
+status: owner-sourced-from-own-profile-on-3010
 ---
 
-# Handoff - Shift 475
+# Handoff - Shift 476
 
 ## Current state
 
-- Branch `mbe-branch` at the shift-475 relay commit, pushed. Gate green at every commit
-  (`npm run typecheck && npm run typecheck:tests && npm test`, container
-  `aria-gate:local`).
-- :3010 (`aria-odoo-e2e`) rebuilt from 6f7177c1 (image
-  `aria-odoo-e2e-app:local`, app recreated `--no-deps --no-build`), healthy.
-  Playwright (admin, read-only): no console error; Outreach badge 1; no Odoo
-  bar on an unlinked campaign; brief tab "ARIA noticed 2 things" and search
-  area "within 40 km of Paris"; /candidates campaign filter with
-  `?campaign=` and counts; drawer "1 / 27" and J moves to the next (checked
-  on the 75a81da5 image; 6f7177c1 adds the live validation list). /login 200,
-  /api/ready 200 after the last rebuild.
-- No LinkedIn search was run (it spends the owner's Anthropic budget). The
-  "AI Engineer" campaign's last run on :3010 shows "Anthropic refused the web
-  search" (older run): check the key / web search before the demo.
-- :3000 app and agents still stopped (owner, 2026-11-30).
-- Open Codex findings unchanged (older NO-GO / key-rotation items).
+- Branch `mbe-branch` pushed at the shift-476 relay commit. Gate green at
+  every commit (`npm run typecheck && npm run typecheck:tests && npm test`,
+  container `aria-gate:local`).
+- :3010 (`aria-odoo-e2e`) rebuilt from fde33cb8, healthy.
+- :3010 workspace: one campaign `camp_1796407533682_ing-nieur-devops-senior`
+  ("Ingénieur DevOps Senior", Lyon, hybrid, CDI, target companies Mantu,
+  Amaris, Capgemini, Sopra Steria), 159 candidates (67 role shown, 92 role
+  to verify, 14 with a place), the owner among them
+  (linkedin.com/in/michaelbernard69, "Mantu", quote of his post). 10 runs.
+- AI spend this month on :3010: $4.77 (ledger /app/config/ai-usage.json);
+  $4.54 of it is the owner's $5 test.
+- :3000 app and agents still stopped. Open Codex findings unchanged.
 
 ## Done this shift
 
-Owner (FR) 2026-12-04, presentation in ~3 weeks. Plan and tickets:
-`.scratch/presentation-polish/`.
-- 3d252569 fix(intake): the cloud brief parse dropped `location` (and the
-  start date), so LinkedIn searched with no place; French work modes;
-  offline gazetteer + search area (`src/lib/geo/`).
-- f32a33ce feat(sourcing): server-built LinkedIn search plan (title, approved
-  variants, place as LinkedIn writes it, skills, job seekers; rotates per
-  run), `user_location`, country subdomain kept, area filter on LinkedIn and
-  GitHub, up to 50 profiles / 6-12 searches, grouped exclusion reasons,
-  distance-based location score, workplace/radius/titles editable.
-- 8a1905fa fix(odoo): nothing about Odoo on an unlinked campaign; linking in
-  Settings > Odoo; erasure text names Odoo only when connected.
-- 8bafc0bd feat(ux): campaign filter on /candidates (URL), previous/next in
-  the drawer (J/K, Alt+arrows), "waiting in Outreach" banner, draft toast
-  with a link to the message (`/outreach?message=`), sidebar badge.
-- 3f2b7709 feat(brief): brief insights (rules + the same extraction call;
-  AI insights must quote the brief), one-click suggestions, notes kept on
-  the campaign.
-- 449fa83e Stack Overflow top answerers source (public API, free);
-  c739ffa1 people from other campaigns who fit this brief (read-only).
-- 75a81da5 Azure prep: OAuth base URL, `TRUSTED_PROXY_HOPS`, /api/ready
-  probe limit, agents runner calls the outbound dispatch with
-  `CRON_SECRET`, `docs/runbooks/azure-deployment.md`.
-- 0a12dfef live validation list on the campaign; docs/SOURCING.md section
-  "Search area, search plan and free sources".
+- Wipe (SQL, one transaction, after a full backup): campaigns, candidates,
+  outreach, campaign/sourcing/outreach activities, activeCampaignId,
+  campaign_sourcing_jobs. Kept: erasure records, provider receipts, quotas,
+  LinkedIn bridge rows (now orphaned, invisible).
+- Campaign from a brief written from the owner's public profile, through
+  the intake UI (Playwright), then 10 LinkedIn web-search runs. Owner found
+  at run 8 (targeted first search) and again at run 9 with the generic
+  search + target companies only.
+- Fixes found by the live runs (commits f1710e32 .. fde33cb8): "Name -
+  Company" results (role evidence, "Role to verify"); search phrase without
+  level words; Anthropic refusal message shown; FR employment types (CDI
+  blocked creation); no Dust 409 in the console; hit cap 100 -> 5x limit
+  (paid results were dropped); LinkedIn place phrases read in text; region
+  alone not "in area"; markdown / "Welcome back" stripped; Claude cites every
+  returned profile and the location line; town sweep around the city; up to
+  100 LinkedIn profiles a run; exponential regex fixed; lone surrogates
+  fixed; people left out listed on the latest run; target companies in the
+  brief; sidebar cards not read as the person; title rules; re-found
+  profiles completed; roles to verify ranked last, counted, filterable;
+  country page shown as location, neutral country score.
 
 ## Blockers
 
@@ -61,20 +52,31 @@ Owner (FR) 2026-12-04, presentation in ~3 weeks. Plan and tickets:
 
 ## Next steps
 
-1. Owner: one real LinkedIn search on :3010
-   (`.scratch/presentation-polish/issues/01-owner-live-linkedin-check.md`),
-   after checking the Anthropic key / web search (refused on an older run).
+1. Owner: look at the campaign on :3010: Candidates filter "Role check:
+   Role shown" for the confirmed list; the run panel's "Why N profiles were
+   left out" list.
 2. Owner decision: "Add the LinkedIn profile I am looking at" from the
-   extension (`issues/02-linkedin-clip-from-browser.md`).
-3. Before Azure scale-out: `issues/03-azure-scale-out.md`. When access
-   arrives: path A of the runbook (VM + Compose).
-4. Optional: `issues/04-more-free-sources.md`; mention job-seeking in the AI
-   outreach draft context; badge on pipeline cards (carried over).
-5. Carried over: Chrome extension ARIA address -> http://localhost:3010;
-   autopilot on :3010 only when the owner asks; ADR 0003 review, DPO on the
-   Odoo erasure rule, IT prerequisites.
+   extension (`.scratch/presentation-polish/issues/02-linkedin-clip-from-browser.md`):
+   the best way to verify "Role to verify" profiles and to add the people he
+   finds by browsing.
+3. Optional: target companies suggested by the brief reader (now only read
+   from the brief or typed); Malt and other sources (`issues/04`).
+4. Before Azure scale-out: `issues/03-azure-scale-out.md`.
+5. Carried over: Chrome extension address -> http://localhost:3010; ADR 0003
+   review, DPO on the Odoo erasure rule, IT prerequisites.
 
 ## Decisions made (don't relitigate)
+
+- Owner 2026-12-04 (shift 476): on :3010, campaigns and sourced candidates
+  wiped (done; backup below), then a campaign built from his own LinkedIn
+  profile to prove the sourcing can find him; up to $5 of Anthropic spend
+  for that test (one-off, $4.54 used). Done: found.
+- Shift 476 design choices (agent): LinkedIn "Name - Company" results are
+  kept only on search evidence (an exact title+place search, two role
+  searches, or the search of a target company that is their employer) and
+  marked "Role to verify"; they rank after confirmed profiles. The latest
+  run of a campaign lists the people it left out (name, link, reason),
+  forgotten when the next run starts.
 
 - Owner 2026-12-04 (shift 475): presentation of ARIA in about three weeks;
   six asks tracked in `.scratch/presentation-polish/spec.md` (Azure prep,
@@ -191,6 +193,21 @@ Owner (FR) 2026-12-04, presentation in ~3 weeks. Plan and tickets:
   recorded on synthetic demo profiles (owner, 2026-11-02).
 
 ## Watch out
+
+- Backup of :3010 before the wipe: `backups/aria-3010-before-wipe-20261204-1854.dump`
+  (pg_dump -Fc as supabase_admin; gitignored, holds candidate PII and
+  encrypted keys). Restore only on purpose.
+- Workspace texts must stay well-formed UTF-16: a lone surrogate (half of a
+  styled letter or emoji, from a .slice()) makes Postgres refuse the whole
+  JSON save. Use `clip()` / `wellFormed()` (src/lib/utils.ts) for any text
+  cut from a provider.
+- Regexes over result text: no nested ambiguous quantifiers (a hyphen both
+  in the word class and the separator backtracked exponentially and froze a
+  run). tests/linkedin-search-plan.mts times hostile inputs.
+- `authenticator` has statement_timeout 8 s on this stack: a heavy RPC can
+  time out (finish of a run took 40 ms for 116 candidates, fine today).
+- Extracting the vault Anthropic key outside the app is refused by the
+  auto-mode classifier: probe search behaviour through ARIA runs only.
 
 - Search area (shift 475): `src/lib/geo/gazetteer.ts` is offline and finite;
   a city it does not know makes the brief's area unknown (nothing filtered,
