@@ -14,15 +14,15 @@ status: past-experience-sourcing-on-3010
   (`npm run typecheck && npm run typecheck:tests && npm test`, container
   `aria-gate:local`).
 - :3010 (`aria-odoo-e2e`) rebuilt from the shift-477 code, healthy.
-- :3010 workspace: one campaign `camp_1796407533682_ing-nieur-devops-senior`
-  ("Ingénieur DevOps Senior", Lyon, hybrid, CDI; its `targetCompanies` key
-  removed by SQL this shift), 182 candidates (159 from shift 476, 23 from
-  the validation run), the owner's record among them (set aside for the
-  run, restored from `owner-record-backup.json` after it).
-- AI spend this month on :3010: $5.28 (ledger /app/config/ai-usage.json).
-  Owner's $5 sourcing test: $4.54 used, closed. Owner's $3 validation
-  allowance (2026-12-07): $0.51 used by one run (146k input, 6.5k output
-  tokens).
+- :3010 workspace wiped again at the owner's request (backup
+  `backups/aria-3010-before-wipe-20261207-1118.dump`), then one campaign
+  `camp_1796638721042_ing-nieur-devops-senior-h-f` ("Ingénieur DevOps Senior
+  (H/F)", same brief as shift 476, title variants applied) and one run: 40
+  candidates (18 role shown, 22 to verify). The owner is NOT among them.
+- AI spend this month on :3010: $5.81 (ledger /app/config/ai-usage.json).
+  Owner's $5 sourcing test: $4.54 used, closed. Owner's $3 allowance
+  (2026-12-07): $1.04 used by two runs ($0.51, $0.53); no further run
+  without him.
 - :3000 app and agents still stopped. Open Codex findings unchanged.
 
 ## Done this shift
@@ -58,6 +58,9 @@ status: past-experience-sourcing-on-3010
     for a rotating variant on small budgets.
   - Privacy fix: anonymization now clears `experience`, `experienceShown`,
     `education`, `languages` (they survived it before).
+- Second run: wipe (backup first), same brief through the intake UI, one
+  run ($0.53, 9.2k output tokens): 110 found, 40 added, owner absent.
+  "Scrum Master" read as a degree, fixed.
 - Validation run (owner: "un run de validation à 3$ max"), owner's record
   set aside first: 128 found, 23 added, 76 duplicates (6 completed), 29
   excluded; the owner NOT found (absent from all 128 results). Fixed after
@@ -72,14 +75,16 @@ status: past-experience-sourcing-on-3010
 
 - The owner is not found without his employer's name: generic and
   experience searches on the public engine never return his page (shift
-  476 runs 1-7, shift 477 validation run).
+  476 runs 1-7, both shift-477 runs: 128 and 110 results).
+- Past experience is rarely in the search results: 4 of 40 kept texts hold
+  a dated job list; most hold only "Experience: X · Education: Y ·
+  Location: Z". Reading every profile's history needs the full page.
 
 ## Next steps
 
-1. Owner decision: a second run to check the post-run fixes ($2.49 left of
-   his $3; expect ~$0.6-0.8 at effort "medium"): "Role to verify" share
-   should drop well under 17/23 and more profiles get a Work history. Do
-   not run it without his go-ahead (he allowed one run).
+1. Owner decision (the lever left to find a given person and read every
+   past job): "Add the LinkedIn profile I am looking at" from the
+   extension, issue 02. Both runs are done; $1.96 of his $3 unspent.
 2. Owner decision: "Add the LinkedIn profile I am looking at" from the
    extension (`.scratch/presentation-polish/issues/02-linkedin-clip-from-browser.md`).
 3. Malt and other free sources (`issues/04`); before Azure scale-out
@@ -93,7 +98,9 @@ status: past-experience-sourcing-on-3010
   wiped (done; backup below), then a campaign built from his own LinkedIn
   profile to prove the sourcing can find him; up to $5 of Anthropic spend
   for that test (one-off, $4.54 used). Done: found.
-- Owner 2026-12-07 (shift 477): one validation run, $3 max (done, $0.51).
+- Owner 2026-12-07 (shift 477): validation runs, $3 max in all; then "clear
+  the data, run a second one, same test: find me with a brief matching my
+  profile" (done: wiped, re-created, not found; $1.04 used).
 - Owner 2026-12-07 (shift 477): no targeting by company (the target
   companies field and searches are gone); sourcing reads candidates' past
   experience instead. Do not bring company searches back without him.

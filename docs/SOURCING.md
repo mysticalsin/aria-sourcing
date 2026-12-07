@@ -338,6 +338,17 @@ it; `src/lib/sourcing/experience-evidence.ts` reads those quotes back.
   people abroad and a man named Lyon (experience searches now in the brief's
   language only); a page's JSON data appeared in a candidate's activity (now
   read as data, never shown).
+- **Second run** (same allowance, data wiped first, same brief, $0.53):
+  110 found, 40 added (18 role shown, 22 to verify), 49 beyond the limit of
+  40, 21 excluded. The owner was again absent from all results. Output rose
+  only to 9.2k tokens at effort "medium". Of the 40 kept, 4 texts hold a
+  dated job list; most results carry only LinkedIn's summary line
+  ("Experience: Atos · Education: ... · Location: Lyon"), which names the
+  current employer and place but no past job. **Conclusion**: the past
+  experience is read wherever the search result holds it, but the public
+  search engine rarely returns it; reading it for everyone needs the full
+  profile (the person's own browser, issue 02). A "Scrum Master" job was
+  read as a degree (fixed).
 
 ## 3. Signal-aware scoring
 
