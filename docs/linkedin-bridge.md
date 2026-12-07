@@ -136,14 +136,20 @@ reads on first look, on click, daily for pending invitations).
   are queued in `linkedin_bridge_profile_reads` (migration 0012) for that
   user's extension only (`src/lib/linkedin-bridge/scan-reads.ts`, the one
   bridge entry point sourcing may import).
-- The poll hands out one read at most, a minute apart (`READ_GAP_MS`), never
-  next to a send or an invitation, under the daily profile-view cap shared
-  with contact lookups (`dailyLookupCap`, 80 by default). Three tries; a
-  claim the extension never answers comes back after 3 minutes.
+- The poll hands out one read at a time, 10 s apart (`READ_GAP_MS`; owner:
+  "a minute a candidate is far too long"), never next to a send or an
+  invitation, under the daily profile-view cap shared with contact lookups
+  (`dailyLookupCap`, 80 by default). While more wait (`moreReads`), the
+  extension polls again after the gap instead of the next alarm. Three
+  tries; a claim the extension never answers comes back after 3 minutes.
+- A read: the page loads, the extension waits until the profile is drawn
+  (name and cards, 8 s at most), takes five quick steps down the page
+  driven from the service worker (timers in a hidden tab wait a second
+  each), then reads. About 5-8 s; with the gap, about 15-20 s a profile.
 - The extension opens `https://www.linkedin.com/in/<id>/` (or its
   `details/experience/` page, nothing else: `isReadablePage`) in one pinned
-  background tab it reuses, waits for the page, reads it with the same
-  reader as "Add to ARIA" and posts the lines to
+  background tab it reuses, reads it with the same reader as "Add to ARIA"
+  and posts the lines to
   `POST /api/linkedin/bridge/profile-read`. A page of another person (a
   redirect, a sign-in wall) is retried, then given up.
 - ARIA completes the candidate (never adds one: `onlyKnown`), rescores it,

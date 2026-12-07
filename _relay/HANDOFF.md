@@ -107,7 +107,9 @@ status: past-experience-sourcing-on-3010
 
 ## Next steps
 
-0. Owner: reload the extension (v0.5.0), launch a scan on the campaign with
+0. Owner: reload the extension (v0.5.1: reads 10 s apart, chained, about
+   15-20 s a profile; owner "a minute a candidate is far too long"), launch
+   a scan on the campaign with
    "Then read each profile in full with my LinkedIn" ticked, keep Chrome
    open with LinkedIn signed in; the run panel shows the reads. Check a
    few candidates' Work history and scores. Migration 0012 is applied on

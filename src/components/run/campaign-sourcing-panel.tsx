@@ -191,7 +191,7 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
           {fullReads?.paired && <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-1" checked={readFull} onChange={(e) => setReadFull(e.target.checked)} />
             <span><span className="font-semibold">Then read each profile in full with my LinkedIn</span> (extension): every job with its dates, the place, the headline and the skills shown, then the score is updated.
-              <span className="block text-xs text-muted">About one profile a minute while Chrome is open, up to {fullReads.dailyCap} profile views a day. Each read is a visit of the profile from your LinkedIn account.</span></span>
+              <span className="block text-xs text-muted">About 15-20 seconds a profile while Chrome is open, up to {fullReads.dailyCap} profile views a day. Each read is a visit of the profile from your LinkedIn account.</span></span>
           </label>}
           <p className="text-xs text-muted">Claude searches public LinkedIn profiles indexed by a search engine, local results first. Profiles whose headline does not show the role (recruiters, students, other jobs) and profiles located outside the search area are left out, with the reason below; people looking for a job come first. No LinkedIn login. You get name, headline and profile link; contact details and experience stay to verify. Uses your Anthropic key: up to {Math.min(16, webSearchBudget(limit) + 5)} searches at $0.01 each, plus the tokens to read them.</p></>}
         <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={github} onChange={(e) => setGithub(e.target.checked)} />GitHub public profiles</label>
@@ -267,7 +267,7 @@ function FullReadProgress({ status }: { status: FullReadStatus }) {
     <p className="font-semibold">Full profiles read with your LinkedIn · {done}/{total - skipped}</p>
     <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-ink/10" aria-hidden><div className="h-full bg-electric transition-[width] duration-500" style={{ width: `${total ? Math.round(((done + failed + skipped) / total) * 100) : 0}%` }} /></div>
     <p className="mt-1 text-xs text-muted">
-      {done} read{waiting ? ` · ${waiting} waiting (about one a minute, up to ${status.dailyCap} a day)` : ""}{failed ? ` · ${failed} could not be read` : ""}{skipped ? ` · ${skipped} skipped` : ""}.
+      {done} read{waiting ? ` · ${waiting} waiting (about 15-20 s each, up to ${status.dailyCap} a day)` : ""}{failed ? ` · ${failed} could not be read` : ""}{skipped ? ` · ${skipped} skipped` : ""}.
       {waiting > 0 && !status.online ? " The extension is offline: open Chrome with LinkedIn signed in to go on." : ""}
       {waiting > 0 && status.online && status.sessionPresent === false ? " LinkedIn is signed out in Chrome: sign in to go on." : ""}
     </p>

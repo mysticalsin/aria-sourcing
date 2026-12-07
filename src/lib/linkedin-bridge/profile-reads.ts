@@ -5,7 +5,7 @@
 // daily profile-view cap (policy.dailyLookupCap).
 //
 // Queue: public.linkedin_bridge_profile_reads (migration 0012). The poll
-// route hands out at most one read a poll, a minute apart; the extension
+// route hands out one read at a time, READ_GAP_MS apart; the extension
 // opens the page in a background tab, reads it like "Add to ARIA" and posts
 // the lines to /api/linkedin/bridge/profile-read.
 
@@ -30,9 +30,11 @@ export interface ProfileReadRow {
 
 export const PROFILE_READ_COLUMNS = "id, account_id, workspace_id, campaign_id, candidate_id, public_id, page, status, attempts, claim_until";
 
-/** A minute between two reads, whatever the poll rate (live mode polls
- *  every 12 s); three tries; a claimed read comes back after 3 minutes. */
-export const READ_GAP_MS = 60_000;
+/** A fixed 10 s between two reads (owner 2026-12-07: a minute a candidate
+ *  "is far too long"); with the read itself, about 15-20 s a profile. The
+ *  extension chains reads while more wait. Three tries; a claimed read
+ *  comes back after 3 minutes. */
+export const READ_GAP_MS = 10_000;
 export const READ_MAX_ATTEMPTS = 3;
 export const READ_CLAIM_MS = 3 * 60_000;
 /** At most this many profiles queued by one scan. */
@@ -123,6 +125,14 @@ export async function claimNextRead(
     .update({ status: "reading", claim_until: new Date(now.getTime() + READ_CLAIM_MS).toISOString(), attempts: Math.min(10, row.attempts + 1), updated_at: nowIso })
     .eq("id", row.id).eq("status", "queued").select(PROFILE_READ_COLUMNS);
   return ((claimed as ProfileReadRow[] | null) ?? [])[0] ?? null;
+}
+
+/** Reads still waiting for this account (the extension chains them). */
+export async function readsWaiting(svc: Svc, accountId: string): Promise<boolean> {
+  const { count, error } = await svc.from("linkedin_bridge_profile_reads").select("id", { count: "exact", head: true })
+    .eq("account_id", accountId).eq("status", "queued");
+  if (error) return false;
+  return (count ?? 0) > 0;
 }
 
 /** Counts for one campaign, for the run panel. */

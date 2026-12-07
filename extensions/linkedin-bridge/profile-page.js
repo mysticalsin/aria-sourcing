@@ -36,19 +36,37 @@ export function cleanLines(lines, max = 1500) {
   return out;
 }
 
+/** Runs in the LinkedIn tab: is the profile drawn yet (its name and the
+ *  cards below it)? Self-contained, like the functions below. */
+export function profileDrawn() {
+  const main = document.querySelector("main");
+  return Boolean(main && main.querySelector("h1") && main.querySelectorAll("section").length >= 3);
+}
+
+/** Runs in the LinkedIn tab: one step down the page, so lazy cards draw.
+ *  Driven from the service worker: timers in a hidden tab wait a second. */
+export function scrollStep(last) {
+  if (last) window.scrollTo(0, 0);
+  else window.scrollBy(0, Math.round(window.innerHeight * 1.5));
+}
+
 /**
  * Runs inside the LinkedIn tab (chrome.scripting.executeScript, isolated
  * world). Self-contained: it cannot use this module's other functions.
+ * `scroll`: scroll the page first so its lazy cards draw (the popup's Add);
+ * a read after a scan scrolls from the service worker instead.
  */
-export async function readOpenProfilePage() {
+export async function readOpenProfilePage(scroll = true) {
   const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const main = document.querySelector("main") || document.body;
-  const start = window.scrollY;
-  for (let i = 0; i < 10; i += 1) {
-    window.scrollBy(0, Math.round(window.innerHeight * 0.9));
-    await pause(300);
+  if (scroll) {
+    const start = window.scrollY;
+    for (let i = 0; i < 10; i += 1) {
+      window.scrollBy(0, Math.round(window.innerHeight * 0.9));
+      await pause(300);
+    }
+    window.scrollTo(0, start);
   }
-  window.scrollTo(0, start);
   const textOf = (el) => el.innerText || el.textContent || "";
   // The top card (name, headline, place) as drawn.
   const heading = main.querySelector("h1");

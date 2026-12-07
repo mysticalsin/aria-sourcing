@@ -31,7 +31,8 @@ test("a scan queues its own LinkedIn profiles, best first; nothing else", () => 
   assert.equal(readsForScan(many, "camp-1", "run-1").length, READS_PER_SCAN);
 });
 
-test("one read a minute at most, under the daily profile-view cap shared with lookups", () => {
+test("reads 10 s apart, under the daily profile-view cap shared with lookups", () => {
+  assert.equal(READ_GAP_MS, 10_000, "owner: a minute a candidate is far too long");
   const now = Date.parse("2026-12-07T12:00:00Z");
   assert.equal(readSlotOpen({ now, lookupsToday: 0, readsToday: 0, dailyCap: 80, lastReadAt: null }), true);
   assert.equal(readSlotOpen({ now, lookupsToday: 0, readsToday: 0, dailyCap: 80, lastReadAt: now - READ_GAP_MS + 1000 }), false);
@@ -89,4 +90,9 @@ test("guards: the extension's routes only, the person asked for, no LinkedIn wri
   assert.match(migration, /revoke all on public\.linkedin_bridge_profile_reads from public, anon, authenticated, authenticator/);
   const background = readFileSync("extensions/linkedin-bridge/background.js", "utf8");
   assert.match(background, /if \(!read \|\| !isReadablePage\(read\.url\)\)/);
+  // Chained while more wait, at the gap ARIA gives, bounded per cycle; no fixed settle wait.
+  assert.match(background, /if \(!poll\.moreReads \|\| readsThisCycle >= MAX_READS_PER_CYCLE\) break;/);
+  assert.match(background, /await sleep\(Math\.min\(60000, Math\.max\(1000, Number\(poll\.readGapMs\) \|\| 10000\)\)\)/);
+  assert.doesNotMatch(background, /PAGE_SETTLE_MS/);
+  assert.match(poll, /moreReads,\n\s+readGapMs: READ_GAP_MS,/);
 });

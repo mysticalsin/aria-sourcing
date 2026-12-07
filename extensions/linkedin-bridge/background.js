@@ -11,7 +11,7 @@
 
 import { LINKEDIN_ORIGIN, checkLinkedInRequest } from "./allowlist.js";
 import { parseCapturedQuery } from "./queries.js";
-import { cleanLines, isReadablePage, profilePageUrl, readOpenProfilePage } from "./profile-page.js";
+import { cleanLines, isReadablePage, profileDrawn, profilePageUrl, readOpenProfilePage, scrollStep } from "./profile-page.js";
 
 const VERSION = chrome.runtime.getManifest().version;
 const ALARM = "aria-linkedin-poll";
@@ -293,8 +293,20 @@ async function addOpenProfile(tabId, campaignId, lawfulBasis) {
 // one pinned background tab, reads it like "Add to ARIA" and posts the
 // lines. Only a profile page or its "Show all experiences" page.
 
-/** Time for LinkedIn to draw the profile's sections after the page loads. */
-const PAGE_SETTLE_MS = 3000;
+/** How long LinkedIn may take to draw a profile after the page loads. */
+const DRAW_TIMEOUT_MS = 8000;
+/** Steps down the page so lazy cards draw, and the pause between them. */
+const SCROLL_STEPS = 5;
+const SCROLL_PAUSE_MS = 250;
+/** Reads in one cycle at most (ARIA paces them; the next alarm goes on). */
+const MAX_READS_PER_CYCLE = 60;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function inTab(tabId, func, args = []) {
+  const [injection] = await chrome.scripting.executeScript({ target: { tabId }, func, args });
+  return injection ? injection.result : undefined;
+}
 
 /** The pinned tab the reads happen in, opened once and reused. */
 async function readerTab(url) {
@@ -317,7 +329,7 @@ async function readerTab(url) {
 async function pageLoaded(tabId) {
   const deadline = Date.now() + TAB_LOAD_TIMEOUT_MS;
   while (Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await sleep(250);
     let tab;
     try {
       tab = await chrome.tabs.get(tabId);
@@ -336,9 +348,15 @@ async function readProfileInBackground(read) {
   try {
     const tabId = await readerTab(read.url);
     if (!(await pageLoaded(tabId))) return { error: "The LinkedIn page did not load." };
-    await new Promise((resolve) => setTimeout(resolve, PAGE_SETTLE_MS));
-    const [injection] = await chrome.scripting.executeScript({ target: { tabId }, func: readOpenProfilePage });
-    const page = injection && injection.result;
+    // As soon as the profile is drawn (not a fixed wait), then a few quick
+    // steps down the page for its lazy cards, then the read itself.
+    const drawBy = Date.now() + DRAW_TIMEOUT_MS;
+    while (Date.now() < drawBy && !(await inTab(tabId, profileDrawn))) await sleep(250);
+    for (let i = 0; i <= SCROLL_STEPS; i += 1) {
+      await inTab(tabId, scrollStep, [i === SCROLL_STEPS]);
+      if (i < SCROLL_STEPS) await sleep(SCROLL_PAUSE_MS);
+    }
+    const page = await inTab(tabId, readOpenProfilePage, [false]);
     const url = page && profilePageUrl(page.url);
     if (!url) return { error: "LinkedIn showed another page (signed out?)." };
     return {
@@ -394,6 +412,7 @@ async function cycle() {
     const session = await linkedInSession();
     await setStatus({ running: true, sessionPresent: session.present });
     let ran = 0;
+    let readsThisCycle = 0;
     for (let i = 0; i < MAX_POLLS_PER_CYCLE; i += 1) {
       const poll = await aria(cfg, "/api/linkedin/bridge/poll", {
         extensionVersion: VERSION,
@@ -415,14 +434,21 @@ async function cycle() {
       const tasks = Array.isArray(poll.tasks) ? poll.tasks : [];
       const reads = Array.isArray(poll.reads) ? poll.reads : [];
       if (!tasks.length && !reads.length) break;
-      // Full profile reads after a scan: ARIA hands out one at most, a
-      // minute apart, never next to a send.
+      // Full profile reads after a scan: ARIA hands out one at a time, at a
+      // fixed gap, never next to a send. While more are waiting, the cycle
+      // goes on after that gap instead of waiting for the next alarm.
       for (const read of reads) {
         const answer = await readProfileInBackground(read);
         await aria(cfg, "/api/linkedin/bridge/profile-read", { readId: read.id, ...answer });
         ran += 1;
+        readsThisCycle += 1;
       }
-      if (!tasks.length) break;
+      if (!tasks.length) {
+        if (!poll.moreReads || readsThisCycle >= MAX_READS_PER_CYCLE) break;
+        await sleep(Math.min(60000, Math.max(1000, Number(poll.readGapMs) || 10000)));
+        i -= 1; // a read does not use up one of the cycle's polls
+        continue;
+      }
       let stop = false;
       for (const task of tasks) {
         const answer = await runTask(task, session, cfg);
