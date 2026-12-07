@@ -10,8 +10,7 @@ import { z } from "zod";
 import { validateBody } from "@/lib/api/validate";
 import { isErasureRefusal, mutateWorkspace } from "@/lib/agents/server/workspace";
 import { okJson, requireBridgeExtension, serverError } from "@/lib/linkedin-bridge/server";
-import { PROFILE_READ_COLUMNS, READ_MAX_ATTEMPTS, type ProfileReadRow } from "@/lib/linkedin-bridge/profile-reads";
-import { publicIdFromProfileUrl } from "@/lib/linkedin-profile-url";
+import { PROFILE_READ_COLUMNS, READ_MAX_ATTEMPTS, urlPublicId, type ProfileReadRow } from "@/lib/linkedin-bridge/profile-reads";
 import { canonicalLinkedInProfileUrl } from "@/lib/sourcing/claude-web-search";
 import { MAX_PAGE_LINES, clipProfileIntoState, type ClipOutcome } from "@/lib/sourcing/profile-page";
 
@@ -60,7 +59,8 @@ export async function POST(req: NextRequest) {
   // The page could not be read, or is not the profile asked for (a sign-in
   // wall, a redirect): tried again, then given up.
   const url = body.page ? canonicalLinkedInProfileUrl(body.page.url) : null;
-  const pageId = url ? publicIdFromProfileUrl(url) : null;
+  // The id as the URL writes it: an accent or a symbol stays comparable.
+  const pageId = url ? urlPublicId(url) : null;
   if (!body.page || !url || !pageId || !sameId(pageId, row.public_id)) {
     const reason = (body.error || (body.page ? "LinkedIn showed another page (signed out?)." : "The page could not be read.")).slice(0, 300);
     await finish(row.attempts >= READ_MAX_ATTEMPTS ? { status: "failed", error: reason } : { status: "queued", error: reason });

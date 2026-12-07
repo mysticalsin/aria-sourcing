@@ -3,7 +3,9 @@
 import * as React from "react";
 import Link from "next/link";
 import { Button, Card, CardBody, Field, Input } from "@/components/ui";
-import { useCampaign, useCampaignCandidates, useRole, useWorkspaceStatus, useSettings } from "@/lib/store";
+import { useActions, useCampaign, useCampaignCandidates, useRole, useWorkspaceStatus, useSettings } from "@/lib/store";
+import { hasOutreachPurpose, revealsOnOpen } from "@/lib/confidential";
+import { isCandidateErasureTombstone } from "@/lib/candidate-privacy";
 import { can } from "@/lib/rbac";
 import { evaluateNeedReadiness } from "@/lib/needs/readiness";
 import { campaignAllowsLiveSourcing } from "@/lib/sourcing/campaign-lifecycle";
@@ -29,6 +31,7 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
   const candidates = useCampaignCandidates(campaignId);
   const role = useRole();
   const settings = useSettings();
+  const actions = useActions();
   const idBase = React.useId();
   const { retryWorkspace, flushWorkspace, workspaceStatus } = useWorkspaceStatus();
   const [runs, setRuns] = React.useState<PublicSourcingJob[]>([]);
@@ -187,16 +190,35 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
   const active = current?.status === "active";
   // After the searches, the scan goes on with the full reads of its profiles.
   const readingPhase = Boolean(fullReads?.paired && readsWaiting && current && current.id === runs[0]?.id);
+  // The shortlist and the person being read show their name, photo and
+  // link under confidentiality mode when the user's reveal rule applies (a
+  // paired LinkedIn extension or "Reveal on open", owner 2026-12-07); each
+  // person shown that way is logged once, like a reveal.
+  const revealsFor = (c: Candidate) => revealsOnOpen({
+    confidentialityMode: Boolean(settings.confidentialityMode), setting: Boolean(settings.revealOnOpen),
+    extensionPaired: Boolean(fullReads?.paired), requested: false,
+    outreachPurpose: hasOutreachPurpose(c.stage), erased: isCandidateErasureTombstone(c),
+  });
   const readCounts = fullReads?.paired ? fullReads.counts : null;
   const readingNow = fullReads?.readingCandidateId ? candidates.find((c) => c.id === fullReads.readingCandidateId) : undefined;
   const scanReads: ScanReads | null = readCounts ? {
     done: readCounts.done, failed: readCounts.failed,
     total: readCounts.queued + readCounts.reading + readCounts.done + readCounts.failed,
     waiting: readCounts.queued + readCounts.reading,
-    ...(readingNow ? { currentName: shortlistIdentity(readingNow, settings.confidentialityMode).name } : {}),
+    ...(readingNow ? { currentName: shortlistIdentity(readingNow, settings.confidentialityMode, revealsFor(readingNow)).name } : {}),
     online: fullReads?.online, signedOut: Boolean(fullReads?.online && fullReads?.sessionPresent === false),
   } : null;
   const newCandidates = current ? candidates.filter((c) => c.sourceRunId === current.id).slice(0, 5) : [];
+  // Each person the shortlist shows by the reveal rule is logged once.
+  const loggedReveals = React.useRef(new Set<string>());
+  const revealedIds = newCandidates.filter((c) => revealsFor(c)).map((c) => c.id).join(",");
+  React.useEffect(() => {
+    for (const id of revealedIds ? revealedIds.split(",") : []) {
+      if (loggedReveals.current.has(id)) continue;
+      loggedReveals.current.add(id);
+      actions.recordPiiReveal(id);
+    }
+  }, [revealedIds, actions]);
   return <Card className="mb-6" id="campaign-sourcing">
     <CardBody className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -263,7 +285,7 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
         {!active && <Button variant="secondary" onClick={onCandidates}>Review saved candidates</Button>}
       </div>}
       {newCandidates.length > 0 && <div className="space-y-2"><h3 className="text-sm font-semibold">Shortlist preview</h3>
-        {newCandidates.map((c, i) => { const identity = shortlistIdentity(c, settings.confidentialityMode); return <div key={c.id} className="flex items-start gap-3 border-t border-ink/10 pt-2 text-sm animate-fade-in" style={{ animationDelay: `${i * 70}ms` }}>
+        {newCandidates.map((c, i) => { const identity = shortlistIdentity(c, settings.confidentialityMode, revealsFor(c)); return <div key={c.id} className="flex items-start gap-3 border-t border-ink/10 pt-2 text-sm animate-fade-in" style={{ animationDelay: `${i * 70}ms` }}>
           <CandidateAvatar candidate={identity.display} size="md" />
           <div className="min-w-0 flex-1"><button type="button" className="font-semibold underline" onClick={() => onCandidate(c)}>{identity.name}</button> · {Math.round(c.matchScore)}/100 · {c.sourcePlatform}
             <p className="text-xs text-muted">{c.techStack.length ? `Observed skills: ${c.techStack.join(", ")}` : "Skills need verification"} · {c.email ? "Review fit and contact permission" : "Find contact details before email outreach"}{c.yearsExperience === null ? " · Experience unknown" : ""}</p></div>

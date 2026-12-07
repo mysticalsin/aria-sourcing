@@ -72,6 +72,11 @@ test("shortlist identities obey confidentiality and the existing outreach-purpos
   const photo = { ...candidate, avatarUrl: "https://media.licdn.com/dms/image/v2/x/photo.jpg" };
   assert.equal(shortlistIdentity(photo, true).display.avatarUrl, undefined, "a masked candidate shows no photo");
   assert.equal(shortlistIdentity(photo, false).display.avatarUrl, photo.avatarUrl);
+  // The user's reveal rule (a paired LinkedIn extension, "Reveal on open"): name, photo and link show.
+  const revealed = shortlistIdentity(photo, true, true);
+  assert.equal(revealed.display.avatarUrl, photo.avatarUrl);
+  assert.equal(revealed.name, photo.name);
+  assert.equal(revealed.profileUrl, photo.linkedinUrl);
   assert.equal(shortlistIdentity(candidate, false).profileLabel, "LinkedIn");
   assert.equal(shortlistIdentity({ ...candidate, linkedinUrl: "", githubUrl: "https://github.com/x" }, false).profileLabel, "GitHub");
 });

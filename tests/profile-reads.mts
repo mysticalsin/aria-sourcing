@@ -29,6 +29,12 @@ test("a scan queues its own LinkedIn profiles, best first; nothing else", () => 
   assert.deepEqual(readsForScan(candidates, "camp-1", ["job-1", "provider-1"]), [
     { candidateId: "high", publicId: "high-x" }, { candidateId: "low", publicId: "low-x" },
   ]);
+  // An accent or a symbol in the address: still queued, as the URL writes it.
+  const accented = [lead("x", { linkedinUrl: "https://www.linkedin.com/in/jean-s%C3%A9bastien-fonta-719077ab" }),
+    lead("y", { linkedinUrl: "https://www.linkedin.com/in/%E2%98%81khaled-razouk-ba3bb3226" })];
+  assert.deepEqual(readsForScan(accented, "camp-1", ["job-1"]).map((r) => r.publicId).sort(),
+    ["%E2%98%81khaled-razouk-ba3bb3226", "jean-s%C3%A9bastien-fonta-719077ab"]);
+  assert.equal(isReadablePage(readPageUrl("jean-s%C3%A9bastien-fonta-719077ab", "profile")), true);
   const many = Array.from({ length: 130 }, (_, i) => lead(`p${i}`));
   assert.equal(readsForScan(many, "camp-1", ["job-1"]).length, READS_PER_SCAN);
 });
@@ -89,6 +95,8 @@ test("guards: the extension's routes only, the person asked for, no LinkedIn wri
   assert.match(source, /userId: job\.actor_id/, "the scanning user's own extension reads");
   assert.match(source, /readsForScan\(state\.candidates \?\? \[\], job\.campaign_id, \[job\.id, step\.providerRunId!\]\)/);
   assert.match(readFileSync("src/app/api/source/campaign/route.ts", "utf8"), /try \{ await queueScanReads\(saved\); \} catch/);
+  // Opening the campaign catches up the user's latest finished scan.
+  assert.match(readFileSync("src/app/api/source/campaign/route.ts", "utf8"), /const mine = runs\.find\(\(run\) => run\.actor_id === auth\.actorId\);/);
   const panel = readFileSync("src/components/run/campaign-sourcing-panel.tsx", "utf8");
   assert.doesNotMatch(panel, /type="checkbox"[^>]*readFull|Read this campaign&apos;s profiles in full/, "transparent: no box, no separate button");
   assert.match(panel, /\(active \|\| readingPhase\) && <SourcingScan/);

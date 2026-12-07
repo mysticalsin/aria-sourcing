@@ -10,7 +10,6 @@
 // the lines to /api/linkedin/bridge/profile-read.
 
 import type { Candidate } from "@/lib/types";
-import { publicIdFromProfileUrl } from "./voyager";
 import type { Svc } from "./server";
 
 export type ReadPage = "profile" | "experience";
@@ -47,12 +46,24 @@ export function readPageUrl(publicId: string, page: ReadPage): string {
   return page === "experience" ? `${base}details/experience/` : base;
 }
 
+/** The profile's id as a URL writes it ("jean-s%C3%A9bastien-…",
+ *  "%E2%98%81khaled-…"). Decoded, an accent or a symbol failed the format
+ *  check and two profiles of a live scan were never read (shift 477). */
+export function urlPublicId(profileUrl: string): string | null {
+  try {
+    const match = /^\/in\/([^/?#]+)\/?$/.exec(new URL(profileUrl).pathname);
+    return match ? encodeURIComponent(decodeURIComponent(match[1]!)) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** LinkedIn profiles to read, best score first, 100 at most. */
 function readsOf(candidates: Candidate[], keep: (c: Candidate) => boolean): { candidateId: string; publicId: string }[] {
   return candidates
     .filter((c) => c.sourcePlatform === "LinkedIn" && !c.complianceFlags.anonymized && keep(c))
     .sort((a, b) => b.matchScore - a.matchScore)
-    .map((c) => ({ candidateId: c.id, publicId: c.linkedinUrl ? publicIdFromProfileUrl(c.linkedinUrl) : null }))
+    .map((c) => ({ candidateId: c.id, publicId: c.linkedinUrl ? urlPublicId(c.linkedinUrl) : null }))
     .filter((r): r is { candidateId: string; publicId: string } => Boolean(r.publicId) && /^[A-Za-z0-9%_-]{3,100}$/.test(r.publicId!))
     .slice(0, READS_PER_SCAN);
 }

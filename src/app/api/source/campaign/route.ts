@@ -45,7 +45,15 @@ export async function GET(req: NextRequest) {
   const { data, error } = await service.from("campaign_sourcing_jobs").select("*").eq("workspace_id", auth.workspaceId)
     .eq("campaign_id", id.data).order("created_at", { ascending: false }).limit(8);
   if (error) return json({ ok: false, error: "Sourcing history unavailable. Check database migrations." }, 503);
-  return json({ ok: true, runs: (data as CampaignSourcingJob[]).map((j) => publicSourcingJob(j, auth.actorId, auth.administrator)) });
+  const runs = data as CampaignSourcingJob[];
+  // The user's latest finished scan: any of its profiles not queued for a
+  // full read yet is queued now (idempotent; a scan whose reads were missed
+  // catches up when its campaign is opened).
+  const mine = runs.find((run) => run.actor_id === auth.actorId);
+  if (mine && mine.status !== "active") {
+    try { await queueScanReads(mine); } catch { /* the reads are part of the scan, not of this page */ }
+  }
+  return json({ ok: true, runs: runs.map((j) => publicSourcingJob(j, auth.actorId, auth.administrator)) });
 }
 export async function POST(req: NextRequest) {
   const auth = await authority();
