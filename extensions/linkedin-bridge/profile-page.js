@@ -16,6 +16,12 @@ export function profilePageUrl(raw) {
   return match ? `https://www.linkedin.com/in/${match[1]}` : null;
 }
 
+/** A page a read after a scan may open: a profile, or its "Show all
+ *  experiences" page, exactly as ARIA builds them (profile-reads.ts). */
+export function isReadablePage(url) {
+  return typeof url === "string" && /^https:\/\/www\.linkedin\.com\/in\/[A-Za-z0-9%_-]{3,100}\/(?:details\/experience\/)?$/.test(url);
+}
+
 /** The lines to send: trimmed, no empty line, no line repeated right after
  *  itself (LinkedIn prints text twice for screen readers), bounded. */
 export function cleanLines(lines, max = 1500) {

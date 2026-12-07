@@ -8,6 +8,7 @@ import { planTasks, type BridgeTask, type PendingSend } from "@/lib/linkedin-bri
 import { readBridgePolicy, writeSlot } from "@/lib/linkedin-bridge/policy";
 import { randomTrackingId } from "@/lib/linkedin-bridge/token";
 import { mergeCapturedQueries } from "@/lib/linkedin-bridge/voyager";
+import { claimNextRead, readPageUrl } from "@/lib/linkedin-bridge/profile-reads";
 import {
   CONTACT_COLUMNS,
   OUTBOX_COLUMNS,
@@ -153,8 +154,22 @@ export async function POST(req: NextRequest) {
       tasks.push(task);
     }
 
+    // A full profile read after a scan (owner 2026-12-07): one at most, a
+    // minute apart, never while a message or invitation is going out, under
+    // the daily profile-view cap shared with contact lookups.
+    let reads: { id: string; url: string }[] = [];
+    if (sessionPresent && account.member_id && !tasks.some((t) => t.op === "send" || t.op === "invite")) {
+      try {
+        const read = await claimNextRead(svc, account.id, now, { dailyCap: policy.dailyLookupCap, lookupsToday: lookedUp });
+        if (read) reads = [{ id: read.id, url: readPageUrl(read.public_id, read.page) }];
+      } catch {
+        reads = []; // the queue is a bonus: the inbox and sends go on without it
+      }
+    }
+
     return okJson({
       tasks,
+      reads,
       pollAfterSeconds: POLL_AFTER_SECONDS,
       account: {
         memberId: account.member_id,

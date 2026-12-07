@@ -124,6 +124,35 @@ consent, recorded as the operator's choice) and **Add to campaign**.
 - After updating the extension: `chrome://extensions` -> reload arrow, then
   reload the LinkedIn tab.
 
+## Full profile reads after a scan (v0.5, owner 2026-12-07)
+
+Owner: "the scan uses the extension to get as much information as possible
+and score the candidates at best". It extends the 2026-11-06 rule (profile
+reads on first look, on click, daily for pending invitations).
+
+- The run form shows "Then read each profile in full with my LinkedIn" when
+  the user's extension is paired (checked by default). When the LinkedIn
+  step of the scan is done, its profiles (best score first, 100 at most)
+  are queued in `linkedin_bridge_profile_reads` (migration 0012) for that
+  user's extension only (`src/lib/linkedin-bridge/scan-reads.ts`, the one
+  bridge entry point sourcing may import).
+- The poll hands out one read at most, a minute apart (`READ_GAP_MS`), never
+  next to a send or an invitation, under the daily profile-view cap shared
+  with contact lookups (`dailyLookupCap`, 80 by default). Three tries; a
+  claim the extension never answers comes back after 3 minutes.
+- The extension opens `https://www.linkedin.com/in/<id>/` (or its
+  `details/experience/` page, nothing else: `isReadablePage`) in one pinned
+  background tab it reuses, waits for the page, reads it with the same
+  reader as "Add to ARIA" and posts the lines to
+  `POST /api/linkedin/bridge/profile-read`. A page of another person (a
+  redirect, a sign-in wall) is retried, then given up.
+- ARIA completes the candidate (never adds one: `onlyKnown`), rescores it,
+  and queues the "Show all experiences" page when the profile lists part of
+  the jobs. The run panel shows "Full profiles read with your LinkedIn
+  · n/N", and says when the extension is offline or LinkedIn signed out.
+- Each read is a profile view from the user's account: the candidate may
+  see it, and LinkedIn watches volumes. Fixed pace, no random delays.
+
 ## Campaign autopilot (ADR 0002, proof of concept)
 
 Owner decision 2026-11-09: test whether an agent can contact candidates on

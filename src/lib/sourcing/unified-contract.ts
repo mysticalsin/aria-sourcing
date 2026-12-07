@@ -11,6 +11,9 @@ export const SourceChoiceSchema = z.object({
   // paid for anyway); GitHub and Stack Overflow are capped at 20
   // (orderedSteps), each profile costs one call of a free quota.
   limit: z.number().int().min(1).max(100),
+  // WebSearch: after the run, the scanning user's LinkedIn extension reads
+  // each profile found in full (owner 2026-12-07; linkedin-bridge/profile-reads.ts).
+  readFullProfiles: z.boolean().optional(),
 }).strict();
 export const SourcePlanSchema = z.array(SourceChoiceSchema).min(1).max(3)
   .refine((sources) => new Set(sources.map((s) => s.source)).size === sources.length);

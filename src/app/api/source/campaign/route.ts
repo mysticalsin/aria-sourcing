@@ -15,6 +15,7 @@ import { webSearchAnthropicConfig } from "@/lib/sourcing/claude-web-search";
 import { unifiedProviders } from "@/lib/sourcing/unified-providers";
 import { resolveVaultSecret } from "@/lib/ai/vault-secret";
 import { aiBudgetStatus } from "@/lib/ai/usage";
+import { queueScanReads } from "@/lib/linkedin-bridge/scan-reads";
 
 export const runtime = "nodejs";
 const campaignId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/);
@@ -105,6 +106,9 @@ export async function POST(req: NextRequest) {
     }
     const saved = await loadUnifiedJob(auth.workspaceId, input.runId);
     if (!saved) throw new Error("Run could not be read.");
+    // Full profile reads (owner 2026-12-07): the scan's LinkedIn profiles go
+    // to the scanning user's extension; a failure never fails the run.
+    try { await queueScanReads(saved); } catch { /* queued again on the next call */ }
     return json({ ok: true, run: publicSourcingJob(saved, auth.actorId, auth.administrator) });
   } catch (err) {
     // Do not leak database/provider messages or campaign PII in server errors.

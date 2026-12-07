@@ -546,6 +546,8 @@ test("the bridge is isolated: only its own routes import it, and the agents only
       if (!imports.length) return false;
       // ADR 0002: the agents runner reaches the bridge through agent.ts (and reads the on/off flag).
       const agentSide = path.startsWith("src/lib/agents/server/") || path.startsWith("src/app/api/agent/");
+      // Owner 2026-12-07: a scan queues full profile reads through scan-reads.ts only.
+      if (path === "src/app/api/source/campaign/route.ts") return imports.some((spec) => !/linkedin-bridge\/scan-reads$/.test(spec));
       return !agentSide || imports.some((spec) => !/linkedin-bridge\/(?:agent|policy)$/.test(spec));
     });
   assert.deepEqual(offenders, []);

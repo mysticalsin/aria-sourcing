@@ -105,6 +105,11 @@ status: past-experience-sourcing-on-3010
 
 ## Next steps
 
+0. Owner: reload the extension (v0.5.0), launch a scan on the campaign with
+   "Then read each profile in full with my LinkedIn" ticked, keep Chrome
+   open with LinkedIn signed in; the run panel shows the reads. Check a
+   few candidates' Work history and scores. Migration 0012 is applied on
+   :3010 (supabase-bootstrap rerun, ok).
 1. Owner: reload the extension (chrome://extensions, v0.4.2), open a
    LinkedIn profile, popup -> "Add to ARIA". First real-page check: the
    candidate should show a Work history with titles and dates. If lines
@@ -125,6 +130,13 @@ status: past-experience-sourcing-on-3010
   wiped (done; backup below), then a campaign built from his own LinkedIn
   profile to prove the sourcing can find him; up to $5 of Anthropic spend
   for that test (one-off, $4.54 used). Done: found.
+- Owner 2026-12-07 (shift 477): "the scan uses the extension to get as much
+  information as possible and score the candidates at best". Extends the
+  2026-11-06 read rule: after a scan (opt-in box, checked by default when
+  paired), the scanning user's extension reads each LinkedIn profile found
+  in full, one a minute, under the daily profile-view cap shared with
+  lookups (80), never next to a send. Accepted: each read is a profile view
+  from the user's account.
 - Owner 2026-12-07 (shift 477): validation runs, $3 max in all; then "clear
   the data, run a second one, same test: find me with a brief matching my
   profile" (done: wiped, re-created, not found; $1.04 used).
@@ -257,6 +269,12 @@ status: past-experience-sourcing-on-3010
   recorded on synthetic demo profiles (owner, 2026-11-02).
 
 ## Watch out
+
+- Full profile reads: the reader runs in a background (pinned) tab. Chrome
+  throttles hidden tabs; LinkedIn may draw fewer sections there than in a
+  visible tab. If reads come back with 0 jobs, the profile-read rows say so
+  (`error` "No job with dates on the page."): check one by hand with the
+  popup's Add first.
 
 - A browser load migrates the workspace in memory but does not save it
   (skipNextPersist): the stored version moves on the next change. To have

@@ -53,6 +53,25 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
   const [stack, setStack] = React.useState(false);
   const [stackQuery, setStackQuery] = React.useState(() => stackOverflowQuery(campaign?.jobAnalysis.requiredSkills ?? []));
   const [limit, setLimit] = React.useState(6);
+  // Full profile reads by the user's LinkedIn extension after the scan
+  // (owner 2026-12-07). Offered when the extension is paired.
+  const [fullReads, setFullReads] = React.useState<FullReadStatus | null>(null);
+  const [readFull, setReadFull] = React.useState(true);
+  React.useEffect(() => {
+    let stop = false;
+    const load = async () => {
+      try {
+        const response = await fetch(`/api/linkedin/profile-reads?campaignId=${encodeURIComponent(campaignId)}`, { cache: "no-store" });
+        const body = response.ok ? await response.json() : null;
+        if (!stop) setFullReads(body?.ok ? body as FullReadStatus : null);
+      } catch {
+        if (!stop) setFullReads(null);
+      }
+    };
+    void load();
+    const timer = setInterval(() => void load(), 30_000);
+    return () => { stop = true; clearInterval(timer); };
+  }, [campaignId]);
   const current = runs.find((r) => r.status === "active") ?? runs[0];
   const enabled = can(role, "source") && workspaceStatus.phase === "ready";
   const liveRef = React.useRef(true);
@@ -118,7 +137,7 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
       // reloads the shared version and requires a fresh operator review.
       if (!(await flushWorkspace())) throw new Error("The workspace is saving or changed. Review the current brief and try again.");
       const sources: SourceChoice[] = [];
-      if (web) sources.push({ source: "WebSearch", query: webQuery.trim(), limit });
+      if (web) sources.push({ source: "WebSearch", query: webQuery.trim(), limit, ...(fullReads?.paired && readFull ? { readFullProfiles: true } : {}) });
       if (github) sources.push({ source: "GitHub", query: githubQuery.trim(), limit });
       if (stack) sources.push({ source: "StackOverflow", query: stackQuery.trim(), limit });
       launchKey.current ??= crypto.randomUUID();
@@ -169,6 +188,11 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
             </ol>
             <p className="mt-1 text-xs text-muted">The title, the title variants approved on the brief and the key skills, with the place written as LinkedIn members write it. A new run starts on other variants to meet new people.</p>
           </details>}
+          {fullReads?.paired && <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1" checked={readFull} onChange={(e) => setReadFull(e.target.checked)} />
+            <span><span className="font-semibold">Then read each profile in full with my LinkedIn</span> (extension): every job with its dates, the place, the headline and the skills shown, then the score is updated.
+              <span className="block text-xs text-muted">About one profile a minute while Chrome is open, up to {fullReads.dailyCap} profile views a day. Each read is a visit of the profile from your LinkedIn account.</span></span>
+          </label>}
           <p className="text-xs text-muted">Claude searches public LinkedIn profiles indexed by a search engine, local results first. Profiles whose headline does not show the role (recruiters, students, other jobs) and profiles located outside the search area are left out, with the reason below; people looking for a job come first. No LinkedIn login. You get name, headline and profile link; contact details and experience stay to verify. Uses your Anthropic key: up to {Math.min(16, webSearchBudget(limit) + 5)} searches at $0.01 each, plus the tokens to read them.</p></>}
         <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={github} onChange={(e) => setGithub(e.target.checked)} />GitHub public profiles</label>
         {github && <Field label="GitHub search" htmlFor={`${idBase}-github`}><Input id={`${idBase}-github`} value={githubQuery} maxLength={256} onChange={(e) => setGithubQuery(e.target.value)} /></Field>}
@@ -199,6 +223,7 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
           </details>}
           {step.error && <p className="mt-1 text-sm text-danger">{step.error}</p>}
         </div>)}
+        {fullReads?.paired && fullReadTotal(fullReads) > 0 && <FullReadProgress status={fullReads} />}
         {active && <p className="text-xs text-muted">Progress is saved. Returning to this campaign resumes the same run; the next steps wait for your return.</p>}
         {active && current.canClose && <div className="flex gap-2">
           {paused && current.canAdvance && <Button disabled={busy} onClick={() => void retryWorkspace()}>Resume saved run</Button>}
@@ -221,4 +246,30 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
       {runs.length > 1 && <details><summary className="cursor-pointer text-sm">Previous searches ({runs.length - 1})</summary>{runs.slice(1).map((r) => <p key={r.id} className="mt-2 text-xs text-muted">{new Date(r.createdAt).toLocaleString()} · {r.status} · {r.steps.map((s) => `${SOURCE_LABELS[s.source]}: ${s.added} added`).join(" / ")}</p>)}</details>}
     </CardBody>
   </Card>;
+}
+
+interface FullReadStatus {
+  paired: boolean;
+  online?: boolean;
+  sessionPresent?: boolean;
+  dailyCap: number;
+  counts: { queued: number; reading: number; done: number; failed: number; skipped: number };
+}
+
+const fullReadTotal = (s: FullReadStatus) => Object.values(s.counts ?? {}).reduce((a, b) => a + b, 0);
+
+/** How far the extension is in reading the scan's profiles in full. */
+function FullReadProgress({ status }: { status: FullReadStatus }) {
+  const { queued, reading, done, failed, skipped } = status.counts;
+  const waiting = queued + reading;
+  const total = fullReadTotal(status);
+  return <div className="rounded-xl border border-ink/10 p-3 text-sm" data-full-reads>
+    <p className="font-semibold">Full profiles read with your LinkedIn · {done}/{total - skipped}</p>
+    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-ink/10" aria-hidden><div className="h-full bg-electric transition-[width] duration-500" style={{ width: `${total ? Math.round(((done + failed + skipped) / total) * 100) : 0}%` }} /></div>
+    <p className="mt-1 text-xs text-muted">
+      {done} read{waiting ? ` · ${waiting} waiting (about one a minute, up to ${status.dailyCap} a day)` : ""}{failed ? ` · ${failed} could not be read` : ""}{skipped ? ` · ${skipped} skipped` : ""}.
+      {waiting > 0 && !status.online ? " The extension is offline: open Chrome with LinkedIn signed in to go on." : ""}
+      {waiting > 0 && status.online && status.sessionPresent === false ? " LinkedIn is signed out in Chrome: sign in to go on." : ""}
+    </p>
+  </div>;
 }

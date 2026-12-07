@@ -227,6 +227,10 @@ export interface ClipInput {
   page: ProfilePage;
   lawfulBasis: CandidateLawfulBasis;
   now?: Date;
+  /** A read queued by a scan: complete the candidate, never add one. */
+  onlyKnown?: boolean;
+  /** Who read the page: the recruiter clicking, or their extension after a scan. */
+  via?: "click" | "scan";
 }
 
 /** The fields a page gives a candidate record. */
@@ -247,6 +251,10 @@ function pageFields(profile: ReadProfile, jd: Parameters<typeof roleHistory>[1],
     recentActivity: `Profile read on LinkedIn in the recruiter's browser on ${date} (full page).`,
   };
 }
+
+const readBy = (via: ClipInput["via"], date: string) => via === "scan"
+  ? `Profile read in full on LinkedIn on ${date}, after the scan (recruiter's extension).`
+  : `Profile read on LinkedIn in the recruiter's browser on ${date} (full page).`;
 
 /**
  * Adds the person a page shows to a campaign, or completes them when the
@@ -276,6 +284,9 @@ export function clipProfileIntoState(state: WorkspaceState, input: ClipInput): {
   const identity = candidateProfileIdentity(input.page.url);
   const known = state.candidates.find((c) => !c.complianceFlags.anonymized && c.linkedinUrl && candidateProfileIdentity(c.linkedinUrl) === identity);
 
+  if (!known && input.onlyKnown) {
+    return { state: null, outcome: { status: "refused", reason: "This person is no longer in the campaign." } };
+  }
   if (known && known.campaignId !== campaign.id) {
     const other = state.campaigns.find((c) => c.id === known.campaignId);
     return { state: null, outcome: { status: "elsewhere", candidateId: known.id, name: known.name, campaignTitle: other?.jobAnalysis.title ?? "another campaign" } };
@@ -302,7 +313,7 @@ export function clipProfileIntoState(state: WorkspaceState, input: ClipInput): {
       techStack: [...new Set([...known.techStack, ...fields.techStack])],
       ...(experience ? { experience } : {}),
       ...(experienceShown ? { experienceShown } : {}),
-      recentActivity: fields.recentActivity,
+      recentActivity: readBy(input.via, date),
     };
     const { score, breakdown } = scoreCandidate(next, jd, weights);
     const updated = wellFormedDeep({ ...next, matchScore: score, matchBreakdown: breakdown });

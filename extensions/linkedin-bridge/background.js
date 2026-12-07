@@ -11,7 +11,7 @@
 
 import { LINKEDIN_ORIGIN, checkLinkedInRequest } from "./allowlist.js";
 import { parseCapturedQuery } from "./queries.js";
-import { cleanLines, profilePageUrl, readOpenProfilePage } from "./profile-page.js";
+import { cleanLines, isReadablePage, profilePageUrl, readOpenProfilePage } from "./profile-page.js";
 
 const VERSION = chrome.runtime.getManifest().version;
 const ALARM = "aria-linkedin-poll";
@@ -288,6 +288,73 @@ async function addOpenProfile(tabId, campaignId, lawfulBasis) {
   });
 }
 
+// ── Full profile reads after a scan (owner 2026-12-07) ─────────────────────
+// ARIA queues the profiles a scan found; the extension opens each page in
+// one pinned background tab, reads it like "Add to ARIA" and posts the
+// lines. Only a profile page or its "Show all experiences" page.
+
+/** Time for LinkedIn to draw the profile's sections after the page loads. */
+const PAGE_SETTLE_MS = 3000;
+
+/** The pinned tab the reads happen in, opened once and reused. */
+async function readerTab(url) {
+  const { readerTabId } = await chrome.storage.session.get("readerTabId");
+  if (typeof readerTabId === "number") {
+    try {
+      const tab = await chrome.tabs.update(readerTabId, { url, active: false });
+      if (tab) return tab.id;
+    } catch {
+      // closed by the user: open another
+    }
+  }
+  const tab = await chrome.tabs.create({ url, active: false, pinned: true });
+  await chrome.storage.session.set({ readerTabId: tab.id });
+  return tab.id;
+}
+
+/** The tab finished loading its new page (LinkedIn may redirect it).
+ *  Polled: a "complete" event can fire before a listener is attached. */
+async function pageLoaded(tabId) {
+  const deadline = Date.now() + TAB_LOAD_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    let tab;
+    try {
+      tab = await chrome.tabs.get(tabId);
+    } catch {
+      return false;
+    }
+    if (tab.status === "complete" && !tab.pendingUrl && tab.url && tab.url !== "about:blank") return true;
+  }
+  return false;
+}
+
+async function readProfileInBackground(read) {
+  if (!read || !isReadablePage(read.url)) {
+    return { error: "Refused by the extension: not a LinkedIn profile page." };
+  }
+  try {
+    const tabId = await readerTab(read.url);
+    if (!(await pageLoaded(tabId))) return { error: "The LinkedIn page did not load." };
+    await new Promise((resolve) => setTimeout(resolve, PAGE_SETTLE_MS));
+    const [injection] = await chrome.scripting.executeScript({ target: { tabId }, func: readOpenProfilePage });
+    const page = injection && injection.result;
+    const url = page && profilePageUrl(page.url);
+    if (!url) return { error: "LinkedIn showed another page (signed out?)." };
+    return {
+      page: {
+        url,
+        ...(page.section === "experience" ? { section: "experience" } : {}),
+        name: String(page.name || "").slice(0, 200),
+        title: String(page.title || "").slice(0, 400),
+        lines: cleanLines(page.lines),
+      },
+    };
+  } catch (err) {
+    return { error: `The LinkedIn page could not be read: ${String((err && err.message) || err).slice(0, 200)}` };
+  }
+}
+
 // ── Cycle ───────────────────────────────────────────────────────────────────
 
 let running = false;
@@ -346,6 +413,15 @@ async function cycle() {
       });
       await setBadge(poll.account && poll.account.lastError ? "error" : state, (poll.stats && poll.stats.unread) || 0);
       const tasks = Array.isArray(poll.tasks) ? poll.tasks : [];
+      const reads = Array.isArray(poll.reads) ? poll.reads : [];
+      if (!tasks.length && !reads.length) break;
+      // Full profile reads after a scan: ARIA hands out one at most, a
+      // minute apart, never next to a send.
+      for (const read of reads) {
+        const answer = await readProfileInBackground(read);
+        await aria(cfg, "/api/linkedin/bridge/profile-read", { readId: read.id, ...answer });
+        ran += 1;
+      }
       if (!tasks.length) break;
       let stop = false;
       for (const task of tasks) {
