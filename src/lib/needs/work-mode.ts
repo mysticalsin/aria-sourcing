@@ -29,20 +29,6 @@ export function workModeStatedIn(mode: LocationType, text: string): boolean {
   return false;
 }
 
-/* ---- Target companies -------------------------------------------------------
-   "Entreprises cibles : A, B", "Target companies: A, B", "idéalement issu de
-   A ou B": companies whose people the recruiter wants searched. */
-
-const TARGET_LINE = /(?:entreprises?|soci[ée]t[ée]s?|cibles?)\s+cibl[ée]e?s?\s*[:\-–]\s*([^\n]{2,200})|target compan(?:y|ies)\s*[:\-–]\s*([^\n]{2,200})|id[ée]alement (?:issu|venant)e?s? (?:de|d'|du|des) ([^\n.]{2,200})/i;
-
-export function detectTargetCompanies(text: string): string[] {
-  const match = TARGET_LINE.exec(text);
-  const raw = match ? match[1] ?? match[2] ?? match[3] ?? "" : "";
-  return [...new Set(raw.split(/,|;|\bou\b|\bor\b|\bet\b|\band\b|\//i)
-    .map((c) => c.replace(/\([^)]*\)|["“”.]/g, " ").replace(/\s+/g, " ").trim())
-    .filter((c) => c.length >= 2 && c.length <= 60))].slice(0, 6);
-}
-
 /* ---- Employment type ------------------------------------------------------
    "CDI, temps plein" is a permanent full-time job; "freelance", "portage",
    "TJM" a contract; "temps partiel" part-time. A CDD (fixed term) is a

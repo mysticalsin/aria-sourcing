@@ -11,6 +11,7 @@
 import type { JobSeekingSignal, SourcePlatform } from "@/lib/types";
 import { isPlaceOnly, resolvePlace } from "@/lib/geo/places";
 import { detectJobSeeking } from "./job-seeking";
+import { readExperience, readYearsClaims, type ExperienceEntry, type YearsClaim } from "./experience-evidence";
 import { clip, wellFormed } from "@/lib/utils";
 
 export interface SearchHit {
@@ -39,6 +40,12 @@ export interface WebLead {
   countryHint?: string;
   /** See SearchHit.matchedQueries. */
   matchedQueries?: string[];
+  /** Jobs the result text shows with their dates, current and past
+   *  (experience-evidence.ts); the whole cited text is read, not only the
+   *  300-character snippet. */
+  experience?: ExperienceEntry[];
+  /** "10 ans en tant qu'ingénieur DevOps", "15 years of experience". */
+  yearsClaims?: YearsClaim[];
 }
 
 /** Platforms real-sourced via a site:-scoped web search rather than a dedicated API. */
@@ -161,6 +168,18 @@ export function extractLead(hit: SearchHit, platform: WebSearchPlatform): WebLea
   }
   const snippet = cleanSnippet(hit.snippet);
   location ||= locationFromText(snippet) || placeInText(snippet);
+  // The jobs the page lists, past ones included. The current one gives the
+  // title, employer and place a "Name - Company" page leaves out.
+  const experience = platform === "LinkedIn" ? readExperience(snippet) : [];
+  const yearsClaims = platform === "LinkedIn" ? readYearsClaims(snippet) : [];
+  const now = experience.find((e) => e.current);
+  if (now) {
+    const ownTitle = now.company ? now.title
+      : company && now.title.endsWith(` ${company}`) ? now.title.slice(0, -company.length - 1).trim() : "";
+    if (!title && ownTitle && looksLikeJobTitle(ownTitle)) title = ownTitle;
+    if (!company && now.company) company = now.company;
+    if (!location && now.place) location = `${now.place} (current job)`;
+  }
   // No headline in the title: use the snippet's first sentence only when it
   // reads like a job title; a bio sentence or a list of "similar profiles" is
   // not a headline.
@@ -171,6 +190,8 @@ export function extractLead(hit: SearchHit, platform: WebSearchPlatform): WebLea
   if (jobSeeking) lead.jobSeeking = jobSeeking;
   if (hit.countryHint) lead.countryHint = hit.countryHint;
   if (hit.matchedQueries?.length) lead.matchedQueries = hit.matchedQueries;
+  if (experience.length) lead.experience = experience.slice(0, 12);
+  if (yearsClaims.length) lead.yearsClaims = yearsClaims;
   return lead;
 }
 

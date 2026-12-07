@@ -2,7 +2,8 @@ import { scoreCandidate } from "@/lib/scoring";
 import type { GithubUser } from "@/lib/sourcing/github-identity";
 import { skillsObservedIn } from "@/lib/sourcing/skill-evidence";
 import { jobSeekingField } from "@/lib/sourcing/job-seeking";
-import { linkedInLeadRelevance } from "@/lib/sourcing/lead-relevance";
+import { linkedInLeadRelevance, roleHistory } from "@/lib/sourcing/lead-relevance";
+import { experienceLine } from "@/lib/sourcing/experience-evidence";
 import { geoTargetForJob, locationVerdict } from "@/lib/geo/target";
 import { countryName } from "@/lib/geo/places";
 import type { WebLead, WebSearchPlatform } from "@/lib/sourcing/web-leads";
@@ -115,6 +116,21 @@ export function mapGithubCandidates(
   return { accepted: result.accepted, skipped: [...area.skipped, ...result.skipped] };
 }
 
+/** The work history and years a LinkedIn result shows, as candidate fields:
+ *  the jobs in the role first, then the others, newest first in each. */
+function experienceFields(lead: WebLead, jd: Campaign["jobAnalysis"]): Pick<Candidate, "experience" | "experienceShown"> {
+  if (!lead.experience?.length && !lead.yearsClaims?.length) return {};
+  const history = roleHistory(lead, jd);
+  const role = new Set(history.roleJobs);
+  const jobs = [...history.roleJobs, ...(lead.experience ?? []).filter((job) => !role.has(job))];
+  const lines = jobs.map(experienceLine);
+  if (history.claim) lines.push(`In their words: "${history.claim}"`);
+  return {
+    ...(lines.length ? { experience: lines.slice(0, 8) } : {}),
+    ...(history.total ? { experienceShown: { years: history.total, ...(history.inRole ? { inRole: history.inRole } : {}) } } : {}),
+  };
+}
+
 export function mapWebSearchCandidates(
   leads: WebLead[],
   campaign: CandidateMappingCampaign,
@@ -132,7 +148,7 @@ export function mapWebSearchCandidates(
   const relevant = platform !== "LinkedIn" ? leads : leads.filter((lead) => {
     const verdict = linkedInLeadRelevance(lead, jd);
     if (!verdict.ok) irrelevant.push({ name: lead.name, reason: verdict.reason, url: lead.url });
-    else if (verdict.unconfirmed) unconfirmed.set(lead, verdict.unconfirmed);
+    else if (verdict.unconfirmed ?? verdict.pastRole) unconfirmed.set(lead, (verdict.unconfirmed ?? verdict.pastRole)!);
     return verdict.ok;
   });
   // Outside the search area (stated place or LinkedIn country page).
@@ -163,6 +179,7 @@ export function mapWebSearchCandidates(
       techStack,
       ...(lead.jobSeeking ? { jobSeeking: lead.jobSeeking } : {}),
       yearsExperience: null,
+      ...(platform === "LinkedIn" ? experienceFields(lead, jd) : {}),
       companyStageExperience: [],
       industryExperience: [],
       recentActivity: [unconfirmed.get(lead), lead.snippet].filter(Boolean).join(" ") || `Found via ${platform} search.`,
@@ -190,9 +207,10 @@ export function mapWebSearchCandidates(
 
 /**
  * A run that finds a known profile of this campaign again fills what its
- * record lacks (place, title, company, availability), never overwrites what
- * it has. A profile whose role was to verify becomes confirmed when the new
- * result shows the role. Re-scored on the campaign's brief.
+ * record lacks (place, title, company, availability, work history), never
+ * overwrites what it has. A profile whose role was to verify becomes
+ * confirmed when the new result shows the role. Re-scored on the campaign's
+ * brief.
  */
 export function refreshKnownProfiles(
   existing: Candidate[],
@@ -215,8 +233,14 @@ export function refreshKnownProfiles(
     if (!candidate.currentTitle.trim() && lead.title) patch.currentTitle = lead.title;
     if (!candidate.currentCompany.trim() && lead.company) patch.currentCompany = lead.company;
     if (!candidate.jobSeeking && lead.jobSeeking) patch.jobSeeking = lead.jobSeeking;
+    const history = experienceFields(lead, jd);
+    if (!candidate.experience?.length && history.experience) patch.experience = history.experience;
+    if (history.experienceShown && (candidate.experienceShown?.years ?? 0) < history.experienceShown.years) patch.experienceShown = history.experienceShown;
     const verdict = linkedInLeadRelevance(lead, jd);
-    if (roleToVerify(candidate) && verdict.ok && !verdict.unconfirmed && lead.snippet) patch.recentActivity = lead.snippet;
+    if (roleToVerify(candidate) && verdict.ok && !verdict.unconfirmed) {
+      const text = [verdict.pastRole, lead.snippet].filter(Boolean).join(" ");
+      if (text) patch.recentActivity = text;
+    }
     else if (/^Found via /.test(candidate.recentActivity) && lead.snippet) patch.recentActivity = lead.snippet;
     if (Object.keys(patch).length === 0) continue;
     const next: Candidate = { ...candidate, ...patch };

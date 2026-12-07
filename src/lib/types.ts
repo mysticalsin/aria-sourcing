@@ -190,9 +190,6 @@ export interface JobAnalysis {
    *  "Ingénieur Data" for "Data Engineer"). Sourcing searches them too and the
    *  query policy treats them as the role. */
   titleVariants?: string[];
-  /** Companies whose people sourcing also searches ("DevOps" Mantu Lyon):
-   *  where a recruiter expects the profile. Searched, never a filter. */
-  targetCompanies?: string[];
   regions: string[];
   timezone: string;
   salaryMin: number | null;
@@ -416,6 +413,12 @@ export interface Candidate {
   /** Verified professional experience in years. Null means not provided and
    *  must never be rendered or scored as zero years. */
   yearsExperience: number | null;
+  /** Years the public profile showed at sourcing time: `years` of
+   *  professional experience (dated jobs but internships, or "15 ans
+   *  d'expérience"), `inRole` of them in the campaign's role. Lower bounds,
+   *  since a search result shows part of a profile; never copied into
+   *  `yearsExperience`, which a recruiter verifies (scoring.ts). */
+  experienceShown?: { years: number; inRole?: number };
   companyStageExperience: CompanyStage[];
   industryExperience: string[];
   recentActivity: string;

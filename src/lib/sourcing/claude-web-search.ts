@@ -82,8 +82,10 @@ const SYSTEM = `You find candidates for a recruiter by searching public LinkedIn
 Rules:
 - Search only for the role in the request. Make every search listed in the request, exactly as written and in that order, then the job-seeker searches, exactly as written. If searches remain, at most two close variants: a synonym of the job title or a required skill, always with the location.
 - Never search on age, gender, ethnicity, religion, nationality, disability, family status, schools or universities.
-- When you are done, go through every profile the searches returned, including those whose title shows only a name and a company. For each person whose result shows they do this job anywhere (headline, an experience line such as "Ingénieur DevOps chez X", the about text), write one line that quotes that passage, then, as a second quote, the location line the result shows (such as "Lyon, Auvergne-Rhône-Alpes, France" or "Greater Lyon Area"), both copied exactly from the search result. Put first the people whose result says they are looking for a job, open to work or available ("Open to work", "En recherche", "Disponible"), and quote those words.
-- Leave out recruiters, students and interns (unless the role asks for them), people whose headline is a different job, and people whose result shows they live far from the requested location. Never invent a person, a title, a place or a detail.`;
+- When you are done, go through every profile the searches returned, including those whose title shows only a name and a company. Read the headline, the about text and the whole experience list, past jobs included: a person counts when their current job or a past job is this role.
+- For each person who counts, write one line with these quotes, each copied exactly from the search result: every experience entry that shows this job, current or past, with its dates, length and place as the page writes them (such as "Ingénieur DevOps Sopra Steria Feb 2020 - Present 4 years 11 months Lyon"); the about text or post where they state their years in the job, if any (such as "10 ans en tant qu'ingénieur DevOps"); then the location line (such as "Lyon, Auvergne-Rhône-Alpes, France" or "Greater Lyon Area"). With no experience entry shown, quote the headline or passage that shows the job.
+- Put first the people whose result says they are looking for a job, open to work or available ("Open to work", "En recherche", "Disponible"), and quote those words.
+- Leave out recruiters, students and interns (unless the role asks for them), people whose headline and experience list never show this job, and people whose result shows they live far from the requested location. Never invent a person, a title, a date, a place or a detail.`;
 
 /** Results kept for the role and location checks (lead-relevance.ts,
  *  geo/target.ts). They are already paid for: a low cap only throws good
@@ -91,6 +93,10 @@ Rules:
 export function webSearchHitCap(limit: number): number {
   return Math.min(250, Math.max(limit, limit * 5));
 }
+
+/** The quoted text kept per profile: enough for several experience lines
+ *  (web-leads.ts reads the jobs in it and keeps 300 characters to show). */
+const CITED_TEXT_MAX = 1500;
 
 type Block = Record<string, unknown>;
 const isRecord = (v: unknown): v is Block => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -174,7 +180,12 @@ export async function searchLinkedInWithClaude(clearance: ProviderClearance, key
         for (const citation of block.citations.filter(isRecord)) {
           const url = typeof citation.url === "string" ? canonicalLinkedInProfileUrl(citation.url) : null;
           if (!url || typeof citation.cited_text !== "string") continue;
-          cited.set(url, wellFormed(`${cited.get(url) ?? ""} ${citation.cited_text}`).trim());
+          // Each quote kept apart (" · "), so one job's line never runs into
+          // the next quote; a quote made twice counts once.
+          const quote = wellFormed(citation.cited_text).trim();
+          const before = cited.get(url);
+          if (!quote || (before && before.includes(quote))) continue;
+          cited.set(url, clip(before ? `${before} · ${quote}` : quote, CITED_TEXT_MAX));
         }
       }
     }
@@ -193,7 +204,7 @@ export async function searchLinkedInWithClaude(clearance: ProviderClearance, key
     .map(([url, value]) => ({ url, ...value, rank: seeking(url, value.title) }))
     .sort((x, y) => y.rank - x.rank || Number(cited.has(y.url)) - Number(cited.has(x.url)) || x.order - y.order)
     .slice(0, webSearchHitCap(request.limit))
-    .map(({ url, title, countryHint }) => ({ url, title, snippet: clip(cited.get(url) ?? "", 400), ...(countryHint ? { countryHint } : {}),
+    .map(({ url, title, countryHint }) => ({ url, title, snippet: cited.get(url) ?? "", ...(countryHint ? { countryHint } : {}),
       matchedQueries: [...(matched.get(url) ?? [])].slice(0, 8) }));
   return { ok: true, hits, searches: count(usage.server_tool_use?.web_search_requests) || queries.size, rejectedSearches, usage };
 }

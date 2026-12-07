@@ -5,6 +5,10 @@
 // skills. Search engines read plain phrases better than a LinkedIn Recruiter
 // boolean, so these are short: a quoted title, a skill or two, a place.
 //
+// Two searches look at experience rather than headlines: people write their
+// past in their own words ("10 ans en tant qu'ingénieur DevOps", "8 years as
+// a DevOps Engineer"), on pages whose headline shows another job or none.
+//
 // Each run starts at a different point of the variant list (`offset`), so a
 // second run on the same campaign meets new people instead of the same first
 // page again.
@@ -70,21 +74,29 @@ export function defaultWebSearchQuery(jd: Pick<JobAnalysis, "title" | "requiredS
   return [`"${title}"`, skill, place].filter(Boolean).join(" ").slice(0, 256);
 }
 
-/** Title words too generic to search alone ("Ingénieur", "Engineer"). */
-const GENERIC_TITLE_WORDS = /^(?:ing[ée]nieure?|engineer|developer|d[ée]veloppeu(?:r|se)|consultante?|specialist|sp[ée]cialiste|expert|manager|responsable|charg[ée]e?|analyst|analyste|technicien(?:ne)?|lead|head|chef|de|du|des|en|of|the|and|et)$/i;
+/** A French job title ("Ingénieur DevOps", "Chef de projet"). */
+const FRENCH_TITLE = /[àâçéèêëîïôûùüÿœ]|(?:^|\s)(?:chef|responsable|administrateur|administratrice|technicien|technicienne|analyste|architecte|directeur|directrice|gestionnaire|consultante|charg[ée]e?)(?=\s|$)/i;
 
-/** The word that names the trade in a title ("DevOps" in "Ingénieur DevOps
- *  Senior"), for searches next to a company name. */
-export function tradeWord(title: string): string {
-  const words = searchableRole(title).split(/\s+/).filter((w) => w && !GENERIC_TITLE_WORDS.test(w) && !/[\/]/.test(w));
-  return words.sort((a, b) => b.length - a.length)[0] ?? searchableRole(title);
+/** Searches for people who describe their experience in the role in their
+ *  own words: "en tant qu'ingénieur DevOps" for a French title, "as a DevOps
+ *  Engineer" for an English one, with the place. */
+export function experienceQueries(titles: string[], place: string): string[] {
+  const where = place ? ` ${clean(place, 60)}` : "";
+  const queries: string[] = [];
+  const french = titles.find((t) => FRENCH_TITLE.test(t));
+  const english = titles.find((t) => !FRENCH_TITLE.test(t));
+  if (french) {
+    const title = french[0]!.toLowerCase() + french.slice(1);
+    queries.push(`"en tant ${/^[aeiouyàâéèêëîïôûùü]/i.test(title) ? `qu'${title}` : `que ${title}`}"${where}`);
+  }
+  if (english) queries.push(`"as ${/^[aeiou]/i.test(english) ? "an" : "a"} ${english}"${where}`);
+  return queries;
 }
 
 export interface SearchPlanInput {
   reviewedQuery: string;
   jd: Pick<JobAnalysis, "title" | "requiredSkills" | "location" | "locationType" | "regions"> & {
     titleVariants?: string[];
-    targetCompanies?: string[];
     searchRadiusKm?: number | null;
   };
   /** How many searches the run may make in total (job-seeker searches included). */
@@ -130,21 +142,19 @@ export function linkedInSearchPlan(input: SearchPlanInput): { searches: string[]
     const title = titles[i % Math.max(1, Math.min(2, titles.length))];
     if (title) variants.push(`"${title}" ${town}`);
   }
-  // Target companies come first: they are what the recruiter asked for, and
-  // a rare company name finds people a "Title City" search ranks too low.
-  const trade = tradeWord(jd.title);
-  const companies = (jd.targetCompanies ?? []).map((c) => clean(c, 60)).filter(Boolean).slice(0, 4)
-    .map((company) => `"${trade}" ${company}${where(0)}`);
-  const unique = [...new Set([...companies, ...variants].map((q) => q.trim()))].filter((q) => q && q !== input.reviewedQuery.trim());
-  // Company searches always run; the other variants rotate between runs.
-  const fixed = unique.filter((q) => companies.includes(q));
-  const rest = unique.filter((q) => !companies.includes(q));
+  // The experience searches run every time (a "Title City" search ranks a
+  // page without that headline too low); the other variants rotate.
+  const experience = experienceQueries(titles, places[0] ?? "");
+  const unique = [...new Set([...experience, ...variants].map((q) => q.trim()))].filter((q) => q && q !== input.reviewedQuery.trim());
+  const fixed = unique.filter((q) => experience.includes(q));
+  const rest = unique.filter((q) => !experience.includes(q));
   const shift = rest.length ? (input.offset ?? 0) % rest.length : 0;
-  const rotated = [...fixed, ...rest.slice(shift), ...rest.slice(0, shift)];
 
   const jobSeekerSearches = jobSeekerQueries(jd.title, places[0] ?? "");
   const room = Math.max(1, input.budget - jobSeekerSearches.length - 1);
-  return { searches: [input.reviewedQuery.trim(), ...rotated.slice(0, room)].filter(Boolean), jobSeekerSearches };
+  // A small budget keeps room for a rotating variant, so runs differ.
+  const kept = [...fixed.slice(0, Math.max(1, Math.floor(room / 2))), ...rest.slice(shift), ...rest.slice(0, shift)];
+  return { searches: [input.reviewedQuery.trim(), ...kept.slice(0, room)].filter(Boolean), jobSeekerSearches };
 }
 
 /** Earlier LinkedIn web-search runs that added people to this campaign: the

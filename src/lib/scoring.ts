@@ -186,7 +186,32 @@ function scoreSkills(c: Candidate, jd: JobAnalysis): DimensionResult {
 
 /* ---- Other dimensions (all return 0-100) ------------------------------------ */
 
+/** Years the public profile showed (a lower bound, Candidate.experienceShown)
+ *  that settle the band: at least the minimum, or past the ceiling. A lower
+ *  bound under the minimum settles nothing: the page showed part of the
+ *  history. */
+function shownExperienceSettles(c: Candidate, jd: JobAnalysis): boolean {
+  const shown = c.experienceShown?.years;
+  if (c.yearsExperience != null || shown == null || !(shown > 0)) return false;
+  if (jd.maxYearsExperience != null && shown > jd.maxYearsExperience) return true;
+  return jd.minYearsExperience != null && shown >= jd.minYearsExperience;
+}
+
+function shownExperienceText(c: Candidate): string {
+  const shown = c.experienceShown!;
+  const inRole = shown.inRole && shown.inRole < shown.years ? `, ${shown.inRole} in the role` : "";
+  return `At least ${shown.years} yrs of experience on the public profile${inRole}`;
+}
+
 function scoreExperience(c: Candidate, jd: JobAnalysis): { score: number; rationale: string } {
+  if (shownExperienceSettles(c, jd)) {
+    const shown = c.experienceShown!.years;
+    const max = jd.maxYearsExperience;
+    if (max != null && shown > max) {
+      return { score: clamp(90 - (shown - max) * 7, 55, 90), rationale: `${shownExperienceText(c)}: above the ${max}-yr ceiling (possible over-level).` };
+    }
+    return { score: 94, rationale: `${shownExperienceText(c)}: meets the ${jd.minYearsExperience}-yr minimum.` };
+  }
   const yrs = c.yearsExperience;
   if (yrs == null) {
     return { score: 50, rationale: "Experience not provided." };
@@ -380,14 +405,16 @@ function classifyDimensions(candidate: Candidate, jd: JobAnalysis): Record<keyof
       ...experience,
       state: !roleRequestsExperience
         ? "not_applicable"
-        : candidate.yearsExperience != null
+        : candidate.yearsExperience != null || shownExperienceSettles(candidate, jd)
           ? "scored"
           : "unknown",
       rationale: !roleRequestsExperience
         ? "Not requested by this role."
-        : candidate.yearsExperience != null
+        : candidate.yearsExperience != null || shownExperienceSettles(candidate, jd)
           ? experience.rationale
-          : UNKNOWN_RATIONALE,
+          : candidate.experienceShown?.years
+            ? `${shownExperienceText(candidate)}, below the ${jd.minYearsExperience}-yr minimum, but the page shows part of the history: counts as neutral (${UNKNOWN_SCORE}) until verified.`
+            : UNKNOWN_RATIONALE,
     },
     companyStage: {
       ...companyStage,

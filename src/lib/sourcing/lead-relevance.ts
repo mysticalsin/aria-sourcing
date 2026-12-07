@@ -6,18 +6,22 @@
 // candidates and fill the list with poor matches. A result is kept when its
 // own text (headline, company, the text Claude cited) shows the role:
 // - the job title's words (French and English forms count as the same word,
-//   "Développeur" = "Developer", "Ingénieur" = "Engineer"), or
+//   "Développeur" = "Developer", "Ingénieur" = "Engineer"), in the headline,
+//   in a job of the experience list (current or past) or in the person's own
+//   words ("10 ans en tant qu'ingénieur DevOps"), or
 // - at least two of the brief's required skills (one when it lists one).
 // Recruiters and students are left out unless the role itself is one.
 // Only text the result contains is used; nothing is inferred.
 
 import type { JobAnalysis } from "@/lib/types";
 import { skillsObservedIn } from "./skill-evidence";
+import { experienceLine, monthsCovered, type ExperienceEntry } from "./experience-evidence";
 import type { WebLead } from "./web-leads";
 
 /** `unconfirmed`: kept although the result text does not show the role
- *  (see the role-search rule below); the reason is shown on the profile. */
-export type LeadVerdict = { ok: true; unconfirmed?: string } | { ok: false; reason: string };
+ *  (see the role-search rule below); the reason is shown on the profile.
+ *  `pastRole`: the role is only in a past job, said as such. */
+export type LeadVerdict = { ok: true; unconfirmed?: string; pastRole?: string } | { ok: false; reason: string };
 
 const TITLE_STOPWORDS = new Set([
   "a", "an", "and", "of", "the", "for", "in", "with", "at", "to", "on", "or",
@@ -78,21 +82,7 @@ function wordsNeeded(count: number): number {
   return count <= 2 ? count : count === 3 ? 2 : Math.ceil(count / 2);
 }
 
-type RoleBrief = Pick<JobAnalysis, "title" | "seniority" | "requiredSkills" | "location"> & { titleVariants?: string[]; targetCompanies?: string[] };
-
-/** The result names a target company as the employer and came back from the
- *  search for that company: the page shows the trade next to that employer. */
-function targetCompanySearch(lead: Pick<WebLead, "company" | "matchedQueries">, jd: RoleBrief): string | null {
-  const company = fold(lead.company).trim();
-  if (!company) return null;
-  for (const target of jd.targetCompanies ?? []) {
-    const t = fold(target).trim();
-    if (t.length < 2 || !(company === t || company.startsWith(`${t} `) || company.includes(` ${t}`) || company.includes(t))) continue;
-    const query = (lead.matchedQueries ?? []).find((q) => fold(q).includes(t));
-    if (query) return query;
-  }
-  return null;
-}
+type RoleBrief = Pick<JobAnalysis, "title" | "seniority" | "requiredSkills" | "location"> & { titleVariants?: string[] };
 
 /** True when a text shows enough of the title's (or an approved variant's) words. */
 function showsTitle(words: Set<string>, jd: RoleBrief): boolean {
@@ -100,6 +90,55 @@ function showsTitle(words: Set<string>, jd: RoleBrief): boolean {
     const roleWords = roleTitleWords(title, jd.location ?? "");
     return roleWords.length > 0 && roleWords.filter((w) => words.has(w)).length >= wordsNeeded(roleWords.length);
   });
+}
+
+/** True when a text names the role (its title or an approved variant). */
+export function textShowsRole(text: string, jd: RoleBrief): boolean {
+  return showsTitle(new Set(wordsOf(text)), jd);
+}
+
+/** What a result's experience list and the person's own words show about
+ *  the role. Years are lower bounds: a result shows part of a profile. */
+export interface RoleHistory {
+  /** Jobs whose title names the role, as the page lists them (newest first). */
+  roleJobs: ExperienceEntry[];
+  /** A job the person still has names the role. */
+  current: boolean;
+  /** Years in the role (dated jobs, or "10 ans en tant qu'ingénieur DevOps"). */
+  inRole: number | null;
+  /** Years of professional experience: every dated job but internships, or
+   *  "15 ans d'expérience". At least `inRole`. */
+  total: number | null;
+  /** The person's own words that gave a number of years. */
+  claim?: string;
+  /** Those words name the role ("10 ans en tant qu'ingénieur DevOps"). */
+  claimNamesRole: boolean;
+  /** The job the person has now is an internship or apprenticeship. */
+  currentInternship: boolean;
+}
+
+const INTERNSHIP = /\b(?:intern\w*|stage|stagiaire|alternan\w*|apprenti\w*|work student|werkstudent)\b/;
+const years = (months: number) => Math.floor((months / 12) * 10) / 10;
+
+export function roleHistory(lead: Pick<WebLead, "experience" | "yearsClaims">, jd: RoleBrief): RoleHistory {
+  const jobs = lead.experience ?? [];
+  const internship = (job: ExperienceEntry) => INTERNSHIP.test(fold(job.title));
+  // An internship in the role is not experience in it.
+  const roleJobs = jobs.filter((job) => textShowsRole(job.title, jd) && !internship(job));
+  const work = jobs.filter((job) => !internship(job));
+  const roleClaims = (lead.yearsClaims ?? []).filter((c) => textShowsRole(c.about, jd));
+  const experienceClaims = (lead.yearsClaims ?? []).filter((c) => c.experience);
+  const claimedInRole = Math.max(0, ...roleClaims.map((c) => c.years));
+  const claimedTotal = Math.max(0, ...experienceClaims.map((c) => c.years));
+  const datedInRole = roleJobs.length ? years(monthsCovered(roleJobs)) : 0;
+  const datedTotal = work.length ? years(monthsCovered(work)) : 0;
+  const inRole = Math.max(claimedInRole, datedInRole);
+  const total = Math.max(inRole, claimedTotal, datedTotal);
+  const claim = [...roleClaims, ...experienceClaims].sort((a, b) => b.years - a.years)[0]?.quote;
+  return {
+    roleJobs, current: roleJobs.some((job) => job.current), inRole: inRole || null, total: total || null, ...(claim ? { claim } : {}),
+    claimNamesRole: roleClaims.length > 0, currentInternship: jobs.some((job) => job.current && internship(job)),
+  };
 }
 
 /** A search that names the role (its title or an approved variant). */
@@ -121,7 +160,7 @@ function exactRoleAndPlaceSearch(query: string, jd: RoleBrief): boolean {
 const ROLE_SEARCHES_NEEDED = 2;
 
 export function linkedInLeadRelevance(
-  lead: Pick<WebLead, "title" | "company" | "snippet" | "matchedQueries">,
+  lead: Pick<WebLead, "title" | "company" | "snippet" | "matchedQueries" | "experience" | "yearsClaims">,
   jd: RoleBrief,
 ): LeadVerdict {
   const headline = fold(lead.title);
@@ -135,6 +174,20 @@ export function linkedInLeadRelevance(
   if (!entryRole && STUDENT.test(headline)) {
     return { ok: false, reason: "Student or intern profile" };
   }
+  const headlineShowsRole = textShowsRole(lead.title, jd);
+  if (headlineShowsRole) return { ok: true };
+  // The experience list: a current job in the role confirms it; a past one
+  // too, said as such (the headline shows another job, or none).
+  const history = roleHistory(lead, jd);
+  if (!entryRole && !lead.title.trim() && history.currentInternship && !history.current) {
+    return { ok: false, reason: "Student or intern profile" };
+  }
+  if (history.current || history.claimNamesRole) return { ok: true };
+  const past = history.roleJobs[0];
+  if (past) {
+    const now = lead.title.trim() ? `; the headline now reads "${lead.title.trim()}"` : "";
+    return { ok: true, pastRole: `Past role: ${experienceLine(past)}${now}.` };
+  }
   if (showsTitle(new Set(wordsOf(text)), jd)) return { ok: true };
   const required = jd.requiredSkills.filter((s) => s.trim());
   const skillHits = skillsObservedIn(text, required).length;
@@ -146,12 +199,9 @@ export function linkedInLeadRelevance(
   const roleQueries = (lead.matchedQueries ?? []).filter((q) => queryNamesRole(q, jd));
   const roleSearches = roleQueries.length;
   const exactWithPlace = roleQueries.some((q) => exactRoleAndPlaceSearch(q, jd));
-  const companyQuery = targetCompanySearch(lead, jd);
-  const enough = roleSearches >= ROLE_SEARCHES_NEEDED || (exactWithPlace && Boolean(lead.company.trim())) || Boolean(companyQuery);
+  const enough = roleSearches >= ROLE_SEARCHES_NEEDED || (exactWithPlace && Boolean(lead.company.trim()));
   if (!lead.title.trim() && enough && !RECRUITER.test(all) && (entryRole || !STUDENT.test(all))) {
-    const evidence = companyQuery && roleSearches === 0
-      ? `the search for a target company (${companyQuery})`
-      : `${roleSearches === 1 ? "a search" : `${roleSearches} searches`} for the role (${roleQueries[0] ?? companyQuery})`;
+    const evidence = `${roleSearches === 1 ? "a search" : `${roleSearches} searches`} for the role (${roleQueries[0]})`;
     return { ok: true, unconfirmed: `Role to verify: the result does not show the job; the profile came back from ${evidence}. Check the profile.` };
   }
   if (!lead.title.trim() && !lead.snippet.trim()) {

@@ -178,3 +178,20 @@ test("with the floor off, a low score alone no longer asks to verify fit", () =>
   assert.equal(candidateReview(fit, campaign, { minScoreToContact: 70 }).key, "fit");
   assert.notEqual(candidateReview(fit, campaign, { minScoreToContact: 70, enforceMinScoreToContact: false }).key, "fit");
 });
+
+test("years shown on the public profile count once they settle the band; a shorter view stays neutral", () => {
+  // brief: at least 5 years.
+  const enough = dim(webLead({ experienceShown: { years: 7.5, inRole: 4 } }), "experience");
+  assert.equal(enough.score, 94);
+  assert.match(enough.rationale, /At least 7.5 yrs of experience on the public profile, 4 in the role: meets the 5-yr minimum/);
+  // A lower bound under the minimum proves nothing: the page shows part of the history.
+  const partial = dim(webLead({ experienceShown: { years: 2 } }), "experience");
+  assert.equal(partial.score, UNKNOWN_SCORE);
+  assert.match(partial.rationale, /At least 2 yrs .* below the 5-yr minimum, but the page shows part of the history: counts as neutral \(50\)/);
+  // Past a ceiling it is proven over-level.
+  const over = dim(webLead({ experienceShown: { years: 12 } }), "experience", { ...brief, minYearsExperience: 2, maxYearsExperience: 5 });
+  assert.ok(over.score < 94 && over.score >= 55, String(over.score));
+  assert.match(over.rationale, /above the 5-yr ceiling/);
+  // A verified number always wins over what a page showed.
+  assert.match(dim(webLead({ yearsExperience: 3, experienceShown: { years: 9 } }), "experience").rationale, /^3 yrs, 2 below the 5-yr minimum/);
+});

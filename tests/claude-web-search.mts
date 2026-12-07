@@ -87,6 +87,28 @@ test("profiles come from search results, policy-failing searches are dropped and
   });
 });
 
+test("each quote stays apart, a repeated quote counts once, and Claude is asked for past jobs too", async () => {
+  const profile = "https://www.linkedin.com/in/eva-fixture";
+  const cite = (cited_text: string) => ({ type: "web_search_result_location", url: profile, cited_text, encrypted_index: "i" });
+  const done = reply({ stop_reason: "end_turn", usage: { input_tokens: 100, output_tokens: 10 }, content: [
+    { type: "server_tool_use", id: "s1", name: "web_search", input: { query: skill } },
+    { type: "web_search_tool_result", tool_use_id: "s1", content: [{ type: "web_search_result", url: profile, title: "Eva Fixture - Acme | LinkedIn", encrypted_content: "e" }] },
+    { type: "text", text: "Eva.", citations: [
+      cite(`${skill} Engineer Acme Jan 2021 - Present 3 years`),
+      cite("Developer Beta Mar 2017 - Dec 2020 3 years 10 months Lyon"),
+      cite(`${skill} Engineer Acme Jan 2021 - Present 3 years`),
+    ] },
+  ] });
+  await withFetch([done], async (calls) => {
+    const outcome = await searchLinkedInWithClaude(clearance(), "key", { query: skill, limit: 2, role: skill, location: "Lyon", model: "claude-sonnet-5-5", queryAllowed: allowed });
+    assert.ok(outcome.ok);
+    assert.equal(outcome.hits[0]!.snippet, `${skill} Engineer Acme Jan 2021 - Present 3 years · Developer Beta Mar 2017 - Dec 2020 3 years 10 months Lyon`);
+    const system = JSON.parse(String(calls[0]!.init.body)).system as string;
+    assert.match(system, /past jobs included/);
+    assert.match(system, /every experience entry that shows this job, current or past, with its dates/);
+  });
+});
+
 test("job-seeker searches are requested and people looking for a job rank first", async () => {
   const done = reply({ stop_reason: "end_turn", usage: { input_tokens: 100, output_tokens: 10 }, content: [
     { type: "server_tool_use", id: "s1", name: "web_search", input: { query: skill } },

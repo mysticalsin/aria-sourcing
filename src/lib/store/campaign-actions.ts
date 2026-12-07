@@ -146,7 +146,6 @@ function sanitizeJobAnalysis(value: unknown): JobAnalysis | null {
       value.searchRadiusKm !== null &&
       !(typeof value.searchRadiusKm === "number" && Number.isFinite(value.searchRadiusKm) && value.searchRadiusKm >= 0)) ||
     (value.titleVariants !== undefined && !isStringArray(value.titleVariants)) ||
-    (value.targetCompanies !== undefined && !isStringArray(value.targetCompanies)) ||
     (value.language !== undefined && typeof value.language !== "string") ||
     (value.expectedStartDate !== undefined &&
       value.expectedStartDate !== null &&
@@ -182,7 +181,6 @@ function sanitizeJobAnalysis(value: unknown): JobAnalysis | null {
   if (value.location !== undefined) sanitized.location = value.location;
   if (value.searchRadiusKm !== undefined) sanitized.searchRadiusKm = value.searchRadiusKm as number | null;
   if (value.titleVariants !== undefined) sanitized.titleVariants = [...(value.titleVariants as string[])];
-  if (value.targetCompanies !== undefined) sanitized.targetCompanies = [...(value.targetCompanies as string[])];
   if (value.language !== undefined) sanitized.language = value.language;
   if (value.expectedStartDate !== undefined) {
     sanitized.expectedStartDate = value.expectedStartDate;

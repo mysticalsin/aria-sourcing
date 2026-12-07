@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { linkedInSearchPlan, placePhrases, searchableRole, searcherLocation, tradeWord } from "../src/lib/sourcing/linkedin-search-plan";
+import { experienceQueries, linkedInSearchPlan, placePhrases, searchableRole, searcherLocation } from "../src/lib/sourcing/linkedin-search-plan";
 import { mapGithubCandidates, mapWebSearchCandidates, type CandidateMappingCampaign } from "../src/lib/sourcing/candidate-mappers";
 import { cleanSnippet, extractLead, looksLikeLocation, placeInText } from "../src/lib/sourcing/web-leads";
 import { validateSourcingQuery } from "../src/lib/sourcing/query-policy";
@@ -184,23 +184,56 @@ test("styled-letter headlines never leave half a character (Postgres refuses it)
   }
 });
 
-test("target companies: searched first with the trade word, and evidence for \"Name - Company\" pages", async () => {
-  const { detectTargetCompanies } = await import("../src/lib/needs/work-mode");
-  assert.equal(tradeWord("Ingénieur DevOps Senior (H/F)"), "DevOps");
-  assert.equal(tradeWord("Data Engineer"), "Data");
-  assert.deepEqual(detectTargetCompanies("Entreprises cibles : Mantu, Amaris ou Capgemini"), ["Mantu", "Amaris", "Capgemini"]);
-  assert.deepEqual(detectTargetCompanies("Idéalement issu de Sopra Steria ou Alten."), ["Sopra Steria", "Alten"]);
-  assert.deepEqual(detectTargetCompanies("Kubernetes, Terraform"), []);
-  const devops: JobAnalysis = { ...jd, title: "Ingénieur DevOps Senior (H/F)", location: "Lyon", requiredSkills: ["Kubernetes"], targetCompanies: ["Mantu", "Amaris"] };
+test("experience searches replace company searches and always run", () => {
+  const devops: JobAnalysis = { ...jd, title: "Ingénieur DevOps Senior (H/F)", location: "Lyon", requiredSkills: ["Kubernetes"], titleVariants: ["DevOps Engineer"] };
   const plan = linkedInSearchPlan({ reviewedQuery: '"Ingénieur DevOps" Lyon', jd: devops, budget: 8, offset: 3 });
-  assert.deepEqual(plan.searches.slice(1, 3), ['"DevOps" Mantu Lyon', '"DevOps" Amaris Lyon']);
-  for (const q of plan.searches) assert.ok(validateSourcingQuery("LinkedIn", q, { ...campaign, jobAnalysis: devops }).ok, q);
+  assert.deepEqual(plan.searches.slice(1, 3), [`"en tant qu'ingénieur DevOps" Lyon`, '"as a DevOps Engineer" Lyon']);
+  for (const q of [...plan.searches, ...plan.jobSeekerSearches]) assert.ok(validateSourcingQuery("LinkedIn", q, { ...campaign, jobAnalysis: devops }).ok, q);
+  assert.deepEqual(experienceQueries(["Chef de projet"], "Paris"), [`"en tant que chef de projet" Paris`]);
+  assert.deepEqual(experienceQueries(["Architect"], ""), ['"as an Architect"']);
+});
+
+test("past jobs on the page: a \"Name - Company\" page is confirmed, a past role is said, an intern is left out", () => {
+  const devops: JobAnalysis = { ...jd, title: "Ingénieur DevOps Senior (H/F)", location: "Lyon", requiredSkills: ["Kubernetes", "Terraform"],
+    titleVariants: ["DevOps Engineer"], minYearsExperience: 10 };
   const c = { ...campaign, jobAnalysis: devops };
-  const mantu = extractLead({ url: "https://fr.linkedin.com/in/m-x", title: "Mia X - Mantu | LinkedIn", snippet: "", countryHint: "FR", matchedQueries: ['"DevOps" Mantu Lyon'] }, "LinkedIn");
-  const other = extractLead({ url: "https://fr.linkedin.com/in/o-x", title: "Oli X - Orange | LinkedIn", snippet: "", countryHint: "FR", matchedQueries: ['"DevOps" Mantu Lyon'] }, "LinkedIn");
-  const result = mapWebSearchCandidates([mantu, other], c, "q", "LinkedIn", []);
-  assert.deepEqual(result.accepted.map((x) => x.name), ["Mia X"]);
-  assert.match(result.accepted[0]!.recentActivity, /search for a target company \("DevOps" Mantu Lyon\)/);
+  const lead = (slug: string, title: string, snippet: string) =>
+    extractLead({ url: `https://fr.linkedin.com/in/${slug}`, title: `${title} | LinkedIn`, snippet, countryHint: "FR", matchedQueries: ['"Ingénieur DevOps" Lyon'] }, "LinkedIn");
+  // The owner's page in run 9: no headline, a post in his own words.
+  const owner = lead("owner-x", "Mika X - Mantu", "Après plus de 10 ans en tant qu'ingénieur DevOps en France, je réfléchis beaucoup à une expatriation en Asie .");
+  // "Name - Company" with the experience list quoted.
+  const current = lead("ana-x", "Ana X - Mantu", "Experience: Mantu Graphic Ingénieur DevOps Mantu Jan 2020 - Present 4 years 11 months Lyon · Capgemini Graphic Administrateur systèmes Capgemini Sep 2012 - Dec 2019 7 years 4 months Villeurbanne");
+  // Now a manager, a DevOps engineer for seven years before.
+  const past = lead("ben-x", "Ben X - Engineering Manager - Acme", "Acme Graphic Engineering Manager Acme Jan 2023 - Present 1 year 11 months Lyon · Capgemini Graphic Ingénieur DevOps Capgemini Jan 2016 - Dec 2022 7 years Lyon");
+  const intern = lead("cal-x", "Cal X - Acme", "Acme Graphic Alternant DevOps Acme Sep 2025 - Present 1 year 3 months Lyon");
+  const result = mapWebSearchCandidates([owner, current, past, intern], c, "q", "LinkedIn", []);
+  const byName = Object.fromEntries(result.accepted.map((x) => [x.name, x]));
+  assert.deepEqual(Object.keys(byName).sort(), ["Ana X", "Ben X", "Mika X"]);
+  assert.equal(Object.fromEntries(result.skipped.map((x) => [x.name, x.reason]))["Cal X"], "Student or intern profile");
+
+  const ana = byName["Ana X"]!;
+  assert.equal(ana.currentTitle, "Ingénieur DevOps");
+  assert.equal(ana.currentCompany, "Mantu");
+  assert.equal(ana.location, "Lyon (current job)");
+  assert.ok(!ana.recentActivity.startsWith("Role to verify"));
+  assert.deepEqual(ana.experience, [
+    "Ingénieur DevOps · Mantu · Jan 2020 – Present (4 yrs 11 mos) · Lyon",
+    "Administrateur systèmes · Capgemini · Sep 2012 – Dec 2019 (7 yrs 4 mos) · Villeurbanne",
+  ]);
+  assert.deepEqual(ana.experienceShown, { years: 12.2, inRole: 4.9 });
+  const anaExperience = ana.matchBreakdown.find((b) => b.key === "experience")!;
+  assert.equal(anaExperience.score, 94);
+  assert.match(anaExperience.rationale, /At least 12.2 yrs of experience on the public profile, 4.9 in the role: meets the 10-yr minimum/);
+
+  const ben = byName["Ben X"]!;
+  assert.match(ben.recentActivity, /^Past role: Ingénieur DevOps · Capgemini · Jan 2016 – Dec 2022 \(7 yrs\) · Lyon; the headline now reads "Engineering Manager"\./);
+  assert.equal(ben.experience![0], "Ingénieur DevOps · Capgemini · Jan 2016 – Dec 2022 (7 yrs) · Lyon");
+
+  const mika = byName["Mika X"]!;
+  assert.ok(!mika.recentActivity.startsWith("Role to verify"), "his own words show the role");
+  assert.deepEqual(mika.experienceShown, { years: 10, inRole: 10 });
+  assert.match(mika.experience!.at(-1)!, /^In their words: "10 ans en tant qu'ingénieur DevOps/);
+  assert.equal(mika.matchBreakdown.find((b) => b.key === "experience")!.score, 94);
 });
 
 test("re-found profiles fill their blanks; a confirmed result promotes a profile to verify", async () => {

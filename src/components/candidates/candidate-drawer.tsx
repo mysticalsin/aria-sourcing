@@ -1702,7 +1702,13 @@ export function CandidateDrawer({
               </div>
               {c.experience?.length ? (
                 <div>
-                  <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">Work history</p>
+                  <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">
+                    Work history
+                    {/* Read from the search result at sourcing time: part of the profile, dates as shown. */}
+                    {!c.enrichment?.fieldProvenance?.experience && c.sourcePlatform === "LinkedIn" ? (
+                      <span className="ml-1 font-normal normal-case tracking-normal">(shown on the public profile; may be partial)</span>
+                    ) : null}
+                  </p>
                   <ul className="space-y-1 text-sm leading-relaxed text-ink-soft">
                     {c.experience.map((line, i) => (
                       <li key={`exp-${i}-${line}`}>{line}</li>

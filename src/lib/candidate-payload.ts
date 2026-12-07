@@ -38,6 +38,15 @@ function numberOrNull(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+/** Candidate.experienceShown: positive years, `inRole` at most `years`. */
+function experienceShownValue(value: unknown): Candidate["experienceShown"] {
+  if (!isRecord(value)) return undefined;
+  const years = numberOrNull(value.years);
+  if (years === null || years <= 0 || years > 80) return undefined;
+  const inRole = numberOrNull(value.inRole);
+  return inRole !== null && inRole > 0 && inRole <= years ? { years, inRole } : { years };
+}
+
 function integerValue(value: unknown, fallback: number): number {
   const numeric = numberOrNull(value);
   return numeric === null ? fallback : Math.trunc(numeric);
@@ -150,6 +159,7 @@ export function candidateFromPayload(raw: unknown): Candidate | null {
     education: stringArray(raw.education),
     languages: stringArray(raw.languages),
     yearsExperience: numberOrNull(raw.yearsExperience),
+    experienceShown: experienceShownValue(raw.experienceShown),
     companyStageExperience: companyStageArray(raw.companyStageExperience),
     industryExperience: stringArray(raw.industryExperience),
     recentActivity: stringValue(raw.recentActivity),
