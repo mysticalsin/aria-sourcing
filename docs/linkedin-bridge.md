@@ -158,6 +158,12 @@ reads on first look, on click, daily for pending invitations).
   · n/N", and says when the extension is offline or LinkedIn signed out.
 - Each read is a profile view from the user's account: the candidate may
   see it, and LinkedIn watches volumes. Fixed pace, no random delays.
+- First live reads (7 profiles, shift 477): headline, place and photo read
+  every time; the Experience card never (0 jobs): in a background tab
+  LinkedIn does not draw its lazy cards. A profile read with no job (or a
+  "Show all N experiences" link) now queues the profile's "Show all
+  experiences" page, which loads its list at once: two views a candidate,
+  about 35 s. The About text's dates are never read as jobs.
 - The first live scan queued nothing: candidates carry the run's id
   (`sourceRunId = job.id`), the queue looked for the provider run id.
   Fixed (v0.5.2 / `readsForScan(..., [job.id, providerRunId])`).

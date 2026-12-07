@@ -91,9 +91,11 @@ export async function POST(req: NextRequest) {
   }
   const jobs = result.read?.jobs ?? 0;
   await finish({ status: "done", read_at: nowIso, jobs: Math.min(100, jobs), error: jobs ? null : "No job with dates on the page." });
-  // The profile page lists the first jobs only: every job is on the "Show
-  // all experiences" page, read next.
-  if (row.page === "profile" && result.note) {
+  // Every job is on the "Show all experiences" page, read next: when the
+  // profile page lists the first jobs only, and when it showed none (in a
+  // background tab LinkedIn does not draw the lazy Experience card; the
+  // details page loads its list at once: first live reads, shift 477).
+  if (row.page === "profile" && (result.note || jobs === 0)) {
     await svc.from("linkedin_bridge_profile_reads").upsert({
       account_id: row.account_id, workspace_id: row.workspace_id, campaign_id: row.campaign_id,
       candidate_id: row.candidate_id, public_id: row.public_id, page: "experience",

@@ -231,3 +231,15 @@ test("the profile photo is kept when LinkedIn's image server serves it, dropped 
   const other = clipProfileIntoState(devopsState().state, { campaignId, page: { ...page, photo: "https://evil.test/x.jpg" }, lawfulBasis: "consent", now: NOW }).state!.candidates[0]!;
   assert.equal(other.avatarUrl, undefined);
 });
+
+test("real pages read in a background tab: no Experience card means no job, never the About text's dates", () => {
+  // Shape of a live read (shift 477): sections found, the Experience card not drawn.
+  const lines = ["Sam Fixture", "Ingénieur Cloud DevOps/SysOps", "Lyon, Auvergne-Rhône-Alpes, France",
+    "About", "Je suis actuellement en recherche d'un premier CDI au poste d'Administrateur Systèmes", "🎯 Mon expertise & compétences clés", "2023 – 2025 · 1 an 2 mois",
+    "Activity", "Sam Fixture a republié ceci", "Skills", "Linux"];
+  const profile = readProfilePage({ url: "https://www.linkedin.com/in/sam-fixture", name: "Sam Fixture", lines }, NOW);
+  assert.deepEqual(profile.jobs, []);
+  assert.equal(profile.read.jobs, 0);
+  assert.equal(profile.headline, "Ingénieur Cloud DevOps/SysOps");
+  assert.deepEqual(jobsFromLines([`${"Une phrase de description bien trop longue pour un intitulé ".repeat(3)}`, "Acme · CDI", "janv. 2020 - aujourd’hui · 5 ans"], NOW), []);
+});

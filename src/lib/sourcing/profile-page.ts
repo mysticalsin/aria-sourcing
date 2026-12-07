@@ -151,7 +151,8 @@ export function jobsFromLines(lines: string[], now: Date = new Date()): Experien
       company = p1Parts[0]!.trim();
       group = null;
     }
-    if (!title || readDates(title) || GROUP_LENGTH.test(title)) continue;
+    // A job title is short: a sentence from a description is not one.
+    if (!title || title.length > 100 || readDates(title) || GROUP_LENGTH.test(title)) continue;
     const place = placeOf(lines[i + 1]);
     jobs.push({
       title: clip(title, 120),
@@ -199,13 +200,16 @@ export function readProfilePage(page: ProfilePage, now: Date = new Date()): Read
   const afterName = nameAt >= 0 ? top.slice(nameAt + 1) : top;
   const location = afterName.map(placeOf).find(Boolean) ?? "";
   const headline = afterName.find((line) => !placeOf(line) && line.length <= 220 && !/^\d/.test(line) && line.toLowerCase() !== name.toLowerCase()) ?? "";
-  // No Experience section found (a page drawn without LinkedIn's usual
-  // markup): the dated lines of the whole page but the education section,
-  // schools and degrees left out.
+  // No section found at all (a page drawn without LinkedIn's usual
+  // markup): the dated lines of the page, schools and degrees left out.
+  // Sections found but no Experience: it was not drawn (a background tab):
+  // no job here, the "Show all experiences" page gives them. Never the
+  // About text: its dates are not jobs (live read, shift 477).
   const jobs = parts.experience.length
     ? jobsFromLines(parts.experience, now)
-    : jobsFromLines([...parts.top, ...parts.about, ...parts.activity, ...parts.other], now)
-      .filter((job) => !isDegreeOrSchool(job.title) && !isDegreeOrSchool(job.company ?? ""));
+    : found.length === 0
+      ? jobsFromLines(parts.top, now).filter((job) => !isDegreeOrSchool(job.title) && !isDegreeOrSchool(job.company ?? ""))
+      : [];
   const own = [...parts.about, ...parts.activity].join(" · ");
   return {
     name,

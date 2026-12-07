@@ -77,6 +77,8 @@ test("guards: the extension's routes only, the person asked for, no LinkedIn wri
   assert.match(result, /onlyKnown: true, via: "scan"/);
   assert.match(result, /sameId\(pageId, row\.public_id\)/, "a page of another person (a redirect, a sign-in wall) is not read into the candidate");
   assert.match(result, /\.eq\("account_id", account\.id\)/, "a read belongs to the pairing that claimed it");
+  // No job on the profile page (a background tab does not draw the lazy card): the experience page is read next.
+  assert.match(result, /if \(row\.page === "profile" && \(result\.note \|\| jobs === 0\)\)/);
   assert.doesNotMatch(result, /linkedin_bridge_outbox|requireBridgeUser/);
   const poll = readFileSync("src/app/api/linkedin/bridge/poll/route.ts", "utf8");
   assert.match(poll, /!tasks\.some\(\(t\) => t\.op === "send" \|\| t\.op === "invite"\)/);
