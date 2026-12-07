@@ -59,6 +59,28 @@ export function applyConfidentiality(
 }
 
 /** Whether a candidate currently has a legitimate outreach purpose to show PII. */
+/**
+ * Whether opening a profile reveals its contact details without a click
+ * (owner 2026-12-07: "not to click Reveal contact, above all with the
+ * extension"). Each such reveal is still written to the audit trail. Never
+ * for an erased person, and not needed when nothing is masked.
+ */
+export function revealsOnOpen(input: {
+  confidentialityMode: boolean;
+  /** The workspace setting "Reveal on open". */
+  setting: boolean;
+  /** The signed-in user's LinkedIn extension is paired: they see these
+   *  profiles on LinkedIn anyway. */
+  extensionPaired: boolean;
+  /** The page asked for it (a profile just added). */
+  requested: boolean;
+  outreachPurpose: boolean;
+  erased: boolean;
+}): boolean {
+  if (!input.confidentialityMode || input.outreachPurpose || input.erased) return false;
+  return input.setting || input.extensionPaired || input.requested;
+}
+
 export function hasOutreachPurpose(stage: Candidate["stage"]): boolean {
   // Contacted onward implies an outreach relationship already exists.
   return ["Contacted", "Replied", "Interested", "Booked", "Interviewed", "Offer", "Hired"].includes(

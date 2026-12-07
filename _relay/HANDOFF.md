@@ -135,6 +135,11 @@ status: past-experience-sourcing-on-3010
   wiped (done; backup below), then a campaign built from his own LinkedIn
   profile to prove the sourcing can find him; up to $5 of Anthropic spend
   for that test (one-off, $4.54 used). Done: found.
+- Owner 2026-12-07 (shift 477): no "Reveal contact (logged)" click to make,
+  above all with the extension: under confidentiality mode a profile opens
+  revealed when the user's LinkedIn extension is paired or the workspace
+  setting "Reveal on open" is on; each reveal is still logged
+  (`revealsOnOpen`, src/lib/confidential.ts). Off for erased people.
 - Owner 2026-12-07 (shift 477): full reads are transparent and part of the
   scan: no option, no button; one progress for searches then reads.
 - Owner 2026-12-07 (shift 477): "the scan uses the extension to get as much

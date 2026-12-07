@@ -48,6 +48,7 @@ import {
   Send,
   Mail,
   Plug2,
+  Eye,
   EyeOff,
   Sparkles,
   Users,
@@ -993,6 +994,15 @@ export default function SettingsPage() {
                     onCheckedChange={(v) =>
                       setToggle({ confidentialityMode: v }, "Confidentiality mode", v)
                     }
+                  />
+                  <ToggleRow
+                    id="revealOnOpen"
+                    icon={<Eye className="h-4 w-4" />}
+                    label="Reveal on open"
+                    description="Opening a profile shows its contact details at once, without the Reveal click; each reveal is still logged. Always the case for a user whose LinkedIn extension is paired."
+                    checked={Boolean(settings.revealOnOpen)}
+                    disabled={!settings.confidentialityMode}
+                    onCheckedChange={(v) => setToggle({ revealOnOpen: v }, "Reveal on open", v)}
                   />
                 </div>
                 <p className="text-xs text-muted">

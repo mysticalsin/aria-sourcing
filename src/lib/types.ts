@@ -1003,6 +1003,10 @@ export interface SystemSettings {
   /** When on, candidate PII is masked everywhere except an active outreach context,
    *  and any reveal is written to the audit trail (purpose limitation). */
   confidentialityMode: boolean;
+  /** Under confidentiality mode, opening a profile reveals its contact
+   *  details at once (each reveal still logged). Always the case for a user
+   *  whose LinkedIn extension is paired (owner 2026-12-07). */
+  revealOnOpen?: boolean;
   /** Default language Aria composes outreach in (ISO code). */
   defaultLanguage: string;
   /** Operations-floor sound effects. OFF by default. */

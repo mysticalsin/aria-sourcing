@@ -21,7 +21,7 @@ import { ScoreBreakdown } from "@/components/candidates/score-breakdown";
 import { ConsentPassport } from "@/components/candidates/consent-passport";
 import { VerifyProfileFields, readVerifiedProfile } from "@/components/candidates/verify-profile-fields";
 import { inPocScope } from "@/components/app/nav";
-import { CandidateLinkedIn, LinkedInQuickAction, linkedInContactBlock } from "@/components/linkedin/candidate-linkedin";
+import { CandidateLinkedIn, LinkedInQuickAction, linkedInContactBlock, useLinkedInExtensionPaired } from "@/components/linkedin/candidate-linkedin";
 import { CandidateOdooAction } from "@/components/odoo/candidate-odoo";
 import { useOdooConnected } from "@/components/odoo/use-odoo";
 import { bookingCalendarSummary } from "@/lib/booking-status";
@@ -37,7 +37,7 @@ import {
   toneForStage,
   type Tone,
 } from "@/lib/utils";
-import { applyConfidentiality, hasOutreachPurpose } from "@/lib/confidential";
+import { applyConfidentiality, hasOutreachPurpose, revealsOnOpen } from "@/lib/confidential";
 import { isCandidateErasureTombstone } from "@/lib/candidate-privacy";
 import { can } from "@/lib/rbac";
 import { computeCoverage } from "@/lib/enrichment/merge";
@@ -634,14 +634,25 @@ export function CandidateDrawer({
     return invalidateErasureRequests;
   }, [candidateId, invalidateErasureRequests, open, initialTab]);
 
+  // Reveal on open (logged): asked by the page, set for the workspace, or
+  // the user's LinkedIn extension is paired (owner 2026-12-07).
+  const extensionPaired = useLinkedInExtensionPaired();
+  const openedCandidate = liveCandidate ?? candidate;
+  const autoReveal = Boolean(openedCandidate) && revealsOnOpen({
+    confidentialityMode,
+    setting: Boolean(settings.revealOnOpen),
+    extensionPaired,
+    requested: Boolean(revealOnOpen),
+    outreachPurpose: openedCandidate ? hasOutreachPurpose(openedCandidate.stage) : false,
+    erased: openedCandidate ? isCandidateErasureTombstone(openedCandidate) : false,
+  });
   const autoRevealed = useRef<string | null>(null);
   useEffect(() => {
-    if (!open || !revealOnOpen || !candidateId || autoRevealed.current === candidateId) return;
-    if (!confidentialityMode) return;
+    if (!open || !autoReveal || !candidateId || autoRevealed.current === candidateId) return;
     autoRevealed.current = candidateId;
     setRevealed(true);
     actions.recordPiiReveal(candidateId);
-  }, [open, revealOnOpen, candidateId, confidentialityMode, actions]);
+  }, [open, autoReveal, candidateId, actions]);
 
   const refreshErasureQueue = useCallback(async () => {
     if (!open || role !== "admin" || !supabaseEnabled || !candidateId || !candidateCampaignId) {

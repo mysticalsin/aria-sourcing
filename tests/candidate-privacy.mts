@@ -521,3 +521,18 @@ test("candidate-rights UI waits for server erasure and shared persistence before
   assert.match(drawerSource, /action: "complete"/);
   assert.match(drawerSource, /Evidence SHA-256/);
 });
+
+test("reveal on open: under confidentiality mode, by setting or a paired LinkedIn extension; never for an erased person", async () => {
+  const { revealsOnOpen } = await import("../src/lib/confidential");
+  const base = { confidentialityMode: true, setting: false, extensionPaired: false, requested: false, outreachPurpose: false, erased: false };
+  assert.equal(revealsOnOpen(base), false, "the Reveal click stays the default");
+  assert.equal(revealsOnOpen({ ...base, extensionPaired: true }), true);
+  assert.equal(revealsOnOpen({ ...base, setting: true }), true);
+  assert.equal(revealsOnOpen({ ...base, requested: true }), true);
+  assert.equal(revealsOnOpen({ ...base, extensionPaired: true, erased: true }), false);
+  assert.equal(revealsOnOpen({ ...base, extensionPaired: true, outreachPurpose: true }), false, "nothing masked: no reveal to log");
+  assert.equal(revealsOnOpen({ ...base, confidentialityMode: false, setting: true }), false);
+  // Each automatic reveal is logged like a click.
+  const drawer = readFileSync("src/components/candidates/candidate-drawer.tsx", "utf8");
+  assert.match(drawer, /if \(!open \|\| !autoReveal \|\| !candidateId \|\| autoRevealed\.current === candidateId\) return;\n\s+autoRevealed\.current = candidateId;\n\s+setRevealed\(true\);\n\s+actions\.recordPiiReveal\(candidateId\);/);
+});

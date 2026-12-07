@@ -15,6 +15,7 @@ import {
   messageCandidate,
   refreshLinkedIn,
   useCandidateLinkedIn,
+  useLinkedIn,
   withdraw,
   type CandidateLinkedIn as Contact,
 } from "./linkedin-store";
@@ -24,6 +25,13 @@ import { useBridgeExtension } from "./use-bridge-extension";
 const SETTINGS_HREF = "/settings?tab=integrations#linkedin";
 
 /** Client mirror of the server's check (the server refuses anyway). */
+/** Read-only: the signed-in user's LinkedIn extension is paired (the
+ *  candidate drawer reveals contact details on open then; owner 2026-12-07).
+ *  No LinkedIn action is reachable from it. */
+export function useLinkedInExtensionPaired(): boolean {
+  return Boolean(useLinkedIn().account?.paired);
+}
+
 export function linkedInContactBlock(flags: {
   doNotContact?: boolean;
   suppressed?: boolean;
