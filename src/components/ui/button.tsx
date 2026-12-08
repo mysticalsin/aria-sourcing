@@ -57,7 +57,8 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         {...props}
       >
         {loading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : leftIcon}
-        {size !== "icon" && children}
+        {/* An icon button shows its icon from leftIcon, or from children when none is given. */}
+        {(size !== "icon" || (!leftIcon && !loading)) && children}
         {!loading && rightIcon}
       </button>
     );
