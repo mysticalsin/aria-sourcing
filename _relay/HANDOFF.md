@@ -3,7 +3,7 @@ project: MSourcing / ARIA
 shift: 478
 agent: claude-code
 updated: 2026-12-08
-status: users-page-quotas-invitations-extension-install-on-3010
+status: users-page-quotas-invitations-extension-install-signup-off-on-3010
 ---
 
 # Handoff - Shift 478
@@ -29,6 +29,11 @@ status: users-page-quotas-invitations-extension-install-on-3010
   `aria-linkedin-extension-0.5.3.zip` (valid zip, `config.js` =
   `http://localhost:3010`), the spent link is refused, Firefox gets the
   warning, the admin sees the invitee active. Members do not see Users.
+- Self sign-up is OFF (owner, same day): `GOTRUE_DISABLE_SIGNUP: "true"`;
+  :3010's auth container recreated, `POST /auth/v1/signup` now answers 422
+  `signup_disabled`. Admin sign-in and user creation (admin API) checked.
+- Team table on /users reworked (search, filters, sorting, quota meter
+  with quick amounts, phone cards), checked on :3010 by Playwright.
 - Only `admin@aria.local` (owner) remains on :3010. Owner's workspace and
   data untouched this shift. AI spend: none this shift (no Claude call).
 - Extension source is v0.5.3 (default address moved to `config.js`; no
@@ -75,15 +80,10 @@ status: users-page-quotas-invitations-extension-install-on-3010
 
 1. Owner: on :3010 as admin, open **Users**: add a teammate, send the link
    (Copy message), set quotas. Reload the extension (v0.5.3).
-2. Owner decision (security): sign-up is open on the stack
-   (`GOTRUE_DISABLE_SIGNUP: "false"` in docker-compose.yml). Anyone with
-   the public anon key (it is in the browser bundle) can create an account;
-   `ensure_workspace` then puts an email at an existing workspace's domain
-   into that workspace as a member (it sees every candidate). With the
-   Users page, admins can create every account: recommend
-   `GOTRUE_DISABLE_SIGNUP: "true"` on any shared deployment. Check first
-   that a Microsoft SSO first sign-in of an invited (pre-created) user still
-   links to the existing account.
+2. Microsoft SSO is not enabled on :3010: before turning it on anywhere,
+   check that the first Microsoft sign-in of an invited (pre-created) user
+   links to the existing account now that sign-up is off (someone not added
+   lands on /login with "Ask an ARIA admin to add you").
 3. Send invitations by email (SMTP / Microsoft Graph): the server builds the
    link with `invitationLink(publicAppUrl(), token)`; today the admin's
    browser builds it from `window.location.origin`.
@@ -118,6 +118,10 @@ status: users-page-quotas-invitations-extension-install-on-3010
 
 
 ## Decisions made (don't relitigate)
+
+- Owner 2026-12-08 (shift 478): self sign-up is off; for now every account
+  goes through an admin (Users page). Do not reopen `GOTRUE_DISABLE_SIGNUP`
+  or `enable_signup` without him.
 
 - Owner 2026-12-08 (shift 478): several admin accounts and user accounts;
   a Users page where admins see each user's AI spend, candidates sourced and
@@ -313,11 +317,16 @@ status: users-page-quotas-invitations-extension-install-on-3010
 - Invitation links are built in the admin's browser
   (`window.location.origin`): an admin on http://localhost hands out a
   localhost link. Behind ngrok, open ARIA on the ngrok address first.
-- E2E recipe used this shift: sign up a throwaway admin on :3010 through
-  GoTrue (`POST localhost:54331/auth/v1/signup`, anon key from
-  docker-compose.yml) with a domain other than aria.local (own workspace,
-  admin on first load), run Playwright from `aria-demo:local`, then delete
-  the throwaway users and workspace as supabase_admin.
+- E2E recipe used this shift: create a throwaway admin on :3010 through the
+  GoTrue admin API (`POST localhost:54331/auth/v1/admin/users`,
+  `email_confirm: true`, local sample service key from docker-compose.yml;
+  public sign-up is off) with a domain other than aria.local (own
+  workspace, admin on first load), run Playwright from `aria-demo:local`,
+  then delete the throwaway users and workspace as supabase_admin.
+- `Button size="icon"`: the icon goes in `leftIcon`; children are shown only
+  when there is no leftIcon (fixed this shift: several trash and "More"
+  buttons were blank). The users table renders the desktop table and the
+  phone cards both (one hidden by CSS): Playwright text locators match twice.
 
 
 - Full profile reads: the reader runs in a background (pinned) tab. Chrome

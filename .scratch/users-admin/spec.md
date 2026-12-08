@@ -54,6 +54,26 @@ Owner ask (2026-12-08, shift 478, in French, paraphrased):
   (other Chromium browsers get a softer "not supported" note); dismissible,
   remembered in this browser only.
 
+## Owner decision, same day: no self sign-up
+
+- Owner 2026-12-08: "on va désactiver l'inscription des users, pour le
+  moment on ne passe que par un admin". `GOTRUE_DISABLE_SIGNUP: "true"`
+  (docker-compose.yml) and `enable_signup = false` (supabase/config.toml).
+  Every account is created by an admin (Users page, GoTrue admin API), the
+  bootstrap seed or `npm run demo:user` (admin API too). A Microsoft first
+  sign-in by someone not added is refused; /auth/callback turns GoTrue's
+  `signup_disabled` into "Ask an ARIA admin to add you".
+
+## Team table (owner, same day: "améliore l'UI et l'UX du tableau Team")
+
+- Search (name or email, accents ignored), filter All / Active / Not signed
+  in yet with counts, sortable columns (User, AI this month, Sourced,
+  LinkedIn, Last sign-in), initials avatars (dashed until the person signs
+  in), "expires in N days", relative sign-in times, zeros faded, the only
+  admin's role locked, quota meter with what is left and quick amounts
+  ($5 / $10 / $25 / $50 / No limit, one click), cards on a phone, an
+  "Add your first teammate" prompt when the admin is alone.
+
 ## Out of scope (next)
 
 - Sending the invitation by email (SMTP / Microsoft Graph).
