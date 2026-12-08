@@ -1,111 +1,98 @@
 ---
 project: MSourcing / ARIA
-shift: 477
+shift: 478
 agent: claude-code
-updated: 2026-12-07
-status: past-experience-sourcing-on-3010
+updated: 2026-12-08
+status: users-page-quotas-invitations-extension-install-on-3010
 ---
 
-# Handoff - Shift 477
+# Handoff - Shift 478
 
 ## Current state
 
-- Branch `mbe-branch` pushed at the shift-477 relay commit. Gate green
-  (`npm run typecheck && npm run typecheck:tests && npm test`, container
-  `aria-gate:local`).
-- :3010 (`aria-odoo-e2e`) rebuilt from the shift-477 code, healthy.
-- :3010 workspace wiped twice more at the owner's request (backups
-  `backups/aria-3010-before-wipe-20261207-1118.dump` and `-1141.dump`), then
-  campaign `camp_1796640133131_ing-nieur-devops-senior` ("Ingénieur DevOps
-  Senior", same brief as shift 476, title variants applied) and one run,
-  limit 100: 93 candidates (21 role shown, 72 to verify). **The owner is
-  first of 93** (linkedin.com/in/michaelbernard69, score 65, "10 ans en
-  tant qu'ingénieur DevOps" in his own words).
-- AI spend this month on :3010: $6.36 (ledger /app/config/ai-usage.json).
-  Owner's $5 sourcing test: $4.54 used, closed. Owner's $3 allowance
-  (2026-12-07): $1.59 used by three runs ($0.51, $0.53, $0.55); no further
-  run without him.
-- Owner's Chrome extension is paired with :3010 (admin@aria.local). v0.4.2
-  needs a reload in chrome://extensions. v0.4.0's Add failed for every
-  profile ("The erasure register could not be checked"), fixed in 0cd97412.
-  The owner added "Tony Walteur" with v0.4.1: name and place only (the real
-  French page's sections were not recognised); v0.4.2 reads sections by
-  anchor: re-add him to complete the record.
-- Scoring model 3 (ada03595): "Role match" dimension; :3010 workspace
-  migrated to STATE_VERSION 24 server-side (same normalizeWorkspaceState,
-  guarded on updated_at). Owner now 72, first of 93 (was 65).
-- :3000 stack (`aria-sourcing`) containers removed 2026-12-07 at the owner's request
-  (volumes `aria-sourcing_db_data`, `aria-sourcing_app_config` kept). Odoo (`aria-odoo`) stopped.
-  Only `aria-odoo-e2e` (:3010) runs. Open Codex findings unchanged.
+- Branch `mbe-branch`, shift-478 commits pushed (see `git log`: feat(ai)
+  per-user AI spend and quotas, feat(users) Users page + invitations +
+  not-Chrome warning, feat(extension) download from ARIA, fix(ui) browser
+  name, relay). Gate green on every commit (`npm run typecheck && npm run
+  typecheck:tests && npm test`, container `aria-gate:local`; the two
+  intermediate commits gated in detached worktrees).
+- :3010 (`aria-odoo-e2e`) rebuilt from the shift-478 code, healthy.
+  Migration 0013 applied (`run --rm supabase-bootstrap`): tables
+  `user_ai_quotas`, `ai_usage_events`, `user_invitations`; functions
+  `ai_user_spend`, `workspace_user_activity`, `set_workspace_member_role`
+  (EXECUTE: postgres and service_role only).
+- E2E on :3010 (Playwright, `aria-demo:local`, throwaway workspace
+  "Users-E2e.test Workspace", deleted afterwards): admin sees Users in the
+  menu, adds a user (link shown once), edits the quota in place ($2.50),
+  the invitee opens the link in another browser, sets a password, is signed
+  in and lands on Settings > Integrations > LinkedIn, downloads
+  `aria-linkedin-extension-0.5.3.zip` (valid zip, `config.js` =
+  `http://localhost:3010`), the spent link is refused, Firefox gets the
+  warning, the admin sees the invitee active. Members do not see Users.
+- Only `admin@aria.local` (owner) remains on :3010. Owner's workspace and
+  data untouched this shift. AI spend: none this shift (no Claude call).
+- Extension source is v0.5.3 (default address moved to `config.js`; no
+  behaviour change). The owner's unpacked copy (repo folder, stored address
+  :3010) picks it up with a reload in chrome://extensions.
+- Open Codex findings unchanged (8, all pre-existing: key rotations, DPO,
+  Azure).
 
 ## Done this shift
 
-- Owner 2026-12-07: "on va éviter de cibler par entreprise mais améliore
-  l'algo de recherche pour aussi regarder les anciennes expériences des
-  candidats". Done:
-  - Target companies removed everywhere (JobAnalysis field, brief form and
-    JD view, brief reader, `detectTargetCompanies`, search plan, role check,
-    strict schema, sanitizer, tests).
-  - `src/lib/sourcing/experience-evidence.ts`: reads jobs (title, employer,
-    dates, length, place) from LinkedIn public-page text, EN and FR pages,
-    grouped jobs at one employer, education section and degrees left out;
-    reads "10 ans en tant qu'ingénieur DevOps" / "15 years of experience"
-    (job ads the person shared are ignored). Linear regexes, hostile-input
-    timing test.
-  - Claude's system prompt: read the whole experience list, past jobs
-    included; quote every entry showing the job with dates, length and
-    place, the person's own years, the location line. Quotes kept apart
-    (" · "), deduplicated, up to 1,500 characters a profile.
-  - Role check: current job in the role confirms a "Name - Company" page;
-    past job keeps the person with "Past role: ..." (headline shown);
-    a current internship = student profile; internships never count as
-    time in the role.
-  - Candidate: title, employer and place ("Lyon (current job)") from the
-    current job when the page title has none; `experience` (drawer "Work
-    history", labelled "shown on the public profile; may be partial");
-    new `experienceShown` {years, inRole} (lower bounds). Scored when it
-    settles the brief's band, neutral otherwise; never copied into
-    `yearsExperience`. Re-found profiles get it too.
-  - Search plan: `"en tant qu'ingénieur DevOps" Lyon` and `"as a DevOps
-    Engineer" Lyon` always run (in place of company searches), leaving room
-    for a rotating variant on small budgets.
-  - Privacy fix: anonymization now clears `experience`, `experienceShown`,
-    `education`, `languages` (they survived it before).
-- Owner: "build the extension button; and make the search find me by my
-  latest experiences, not my employer; one more run, wipe first". Done:
-  - Extension v0.4.0 "Add to ARIA" (issue 02 resolved): popup box on a
-    linkedin.com/in/ page (campaign, legal basis, button), reads the open
-    page (scroll once, top card + aria-hidden spans, no LinkedIn request),
-    `POST /api/linkedin/bridge/clip` (pairing token; campaigns / add),
-    `src/lib/sourcing/profile-page.ts` (lines -> name, headline, place, jobs
-    with dates incl. grouped jobs, own years; add / complete / elsewhere /
-    refused; erasure check). Checked in Chromium on a LinkedIn-like
-    fixture page; NOT yet on the real signed-in LinkedIn page.
-  - `seniorityQueries` ("10 ans" / "ans d'expérience" + title + place,
-    brief title's language), budget cap 12 -> 16.
-  - Third run: owner found, first of 93 ($0.55).
-- Second run: wipe (backup first), same brief through the intake UI, one
-  run ($0.53, 9.2k output tokens): 110 found, 40 added, owner absent.
-  "Scrum Master" read as a degree, fixed.
-- Validation run (owner: "un run de validation à 3$ max"), owner's record
-  set aside first: 128 found, 23 added, 76 duplicates (6 completed), 29
-  excluded; the owner NOT found (absent from all 128 results). Fixed after
-  it (commit 4b3b8926): effort "low" -> "medium" and a line required per
-  profile (Claude quoted ~1 profile in 5); experience searches in the brief
-  title's language only (the English one returned people abroad);
-  schema.org data (`jobTitle`, `worksFor`, `addressLocality`) read by
-  `structuredProfile()` and hidden from the shown text; one stored activity
-  cleaned of raw JSON by SQL.
+- Owner 2026-12-08 (French): admin accounts and a "Users" page; admins see
+  each user's AI spend and follow candidates sourced and outreach; change
+  each user's AI quota on the fly; create users and hand them an invitation
+  link (copy-paste now, email later) where they set their password;
+  install the Chrome extension easily from the app; warn non-Chrome users.
+  Spec and decisions: `.scratch/users-admin/spec.md`.
+  - Per-user AI: `src/lib/ai/spend.ts` (`aiSpendGate(actor)`,
+    `recordAiSpend`), wired into every Claude call (chat, sourcing agent,
+    campaign web search, autopilot web search and drafts, MCP tool loop).
+  - Users page `/users` (`src/components/users/users-dashboard.tsx`), API
+    `src/app/api/admin/users/route.ts`, server `src/lib/users/server.ts`,
+    model `src/lib/users/model.ts`; nav entry gated by `manage_roles`
+    (`navItemsFor` / `searchPagesFor` in `src/components/app/nav.ts`).
+  - Invitation page `/auth/invite` + `POST /api/auth/invite` (check /
+    accept). `/auth/*` pages render without the app chrome or workspace
+    provider.
+  - Extension: `GET /api/extension/download` (zip set to the address the
+    browser used), `GET /api/extension` (served version), install steps and
+    update notice in the LinkedIn onboarding
+    (`src/components/extension/extension-install.tsx`); Dockerfile copies
+    `extensions/linkedin-bridge` into the image.
+  - Browser warning: `src/lib/browser-support.ts`,
+    `src/components/app/browser-warning.tsx` (app shell, sign-in,
+    invitation page). Fixed after the e2e: a Chromium without the Chrome
+    brand (headless) was named "Safari".
+  - Tests: `users-admin`, `ai-user-quota`, `extension-download`,
+    `browser-support` (+ `tests/helpers/fake-supabase.mts`).
 
 ## Blockers
 
-- None for the owner test: found without his employer's name on the third
-  run. Not proven which search returned him (not stored per profile).
-- Past experience is rarely in the search results: 4 of 40 kept texts hold
-  a dated job list; most hold only "Experience: X · Education: Y ·
-  Location: Z". Reading every profile's history needs the full page.
+- None.
 
 ## Next steps
+
+1. Owner: on :3010 as admin, open **Users**: add a teammate, send the link
+   (Copy message), set quotas. Reload the extension (v0.5.3).
+2. Owner decision (security): sign-up is open on the stack
+   (`GOTRUE_DISABLE_SIGNUP: "false"` in docker-compose.yml). Anyone with
+   the public anon key (it is in the browser bundle) can create an account;
+   `ensure_workspace` then puts an email at an existing workspace's domain
+   into that workspace as a member (it sees every candidate). With the
+   Users page, admins can create every account: recommend
+   `GOTRUE_DISABLE_SIGNUP: "true"` on any shared deployment. Check first
+   that a Microsoft SSO first sign-in of an invited (pre-created) user still
+   links to the existing account.
+3. Send invitations by email (SMTP / Microsoft Graph): the server builds the
+   link with `invitationLink(publicAppUrl(), token)`; today the admin's
+   browser builds it from `window.location.origin`.
+4. Users page follow-ups: disable / remove an active user; password reset
+   for an active user (by email, never a link the admin sees).
+5. Extension without Developer mode: Chrome Web Store (unlisted) or IT
+   force-install policy (`ExtensionInstallForcelist`).
+6. Carried over from shift 477 (unchanged):
+
 
 0. Owner: reload the extension (v0.5.2: reads queued for real (the run-id
    bug), profile photos, live scan progress; v0.5.1: reads 10 s apart, chained, about
@@ -129,7 +116,27 @@ status: past-experience-sourcing-on-3010
 4. Carried over: Chrome extension address -> http://localhost:3010; ADR 0003
    review, DPO on the Odoo erasure rule, IT prerequisites.
 
+
 ## Decisions made (don't relitigate)
+
+- Owner 2026-12-08 (shift 478): several admin accounts and user accounts;
+  a Users page where admins see each user's AI spend, candidates sourced and
+  outreach, and change each user's AI quota on the fly; admins create users
+  and hand them an invitation link (copy-paste now, email later), the
+  invitee sets their own password; the Chrome extension installs from the
+  app; non-Chrome browsers get a warning that some features will not work.
+- Shift 478 design choices (agent, within that ask; `.scratch/users-admin/spec.md`):
+  roles stay admin / member / viewer, the last admin of a workspace cannot
+  be demoted (serialized in SQL). Quota = monthly USD per user, no row = no
+  personal limit (workspace caps still apply), checked before every Claude
+  call made for that user, an unreadable quota blocks the call. Per-user
+  activity comes from server tables only (sourcing jobs' actor, the user's
+  LinkedIn bridge account), never from the shared workspace JSON. Invitation
+  links are ARIA's own tokens (SHA-256 stored, single use, 7 days, a new
+  link revokes the old), made only for someone who never signed in (no
+  takeover of an active account and its LinkedIn pairing); cancelling deletes
+  the never-used account. The extension zip is built per request, set to the
+  address the browser used; plain http other than localhost is refused.
 
 - Owner 2026-12-04 (shift 476): on :3010, campaigns and sourced candidates
   wiped (done; backup below), then a campaign built from his own LinkedIn
@@ -280,7 +287,38 @@ status: past-experience-sourcing-on-3010
 - Tutorial never opens on its own (owner, 2026-11-02). Contact basis can be
   recorded on synthetic demo profiles (owner, 2026-11-02).
 
+
 ## Watch out
+
+- Users page / quotas (shift 478): every Claude call for a signed-in user
+  now reads `ai_user_spend` first. Without migration 0013 that read fails
+  and the call is refused ("Your AI quota could not be checked"): apply
+  migrations (supabase-bootstrap) with any image carrying this code.
+- A new Claude call site must use `aiSpendGate(actor)` and
+  `recordAiSpend({ ..., actor })` (src/lib/ai/spend.ts), not
+  `aiBudgetStatus` / `recordAiUsage`; tests/ai-user-quota.mts greps the
+  known sites. `spend.ts` must not import "server-only" (tool-loop.ts
+  imports it and tests/mcp-tool-loop.mts loads it unmocked).
+- On this stack `auth.users` is visible only to `supabase_admin`
+  (`psql -U supabase_admin`); as `postgres` a select or delete silently sees
+  0 rows.
+- Extension download: the image must carry `extensions/linkedin-bridge`
+  (Dockerfile COPY + `.dockerignore` exception, `package.json` left out).
+  `config.js` must keep the exact line
+  `export const DEFAULT_ARIA_URL = "...";` (package.ts rewrites it; the
+  build of the zip throws otherwise). An https ARIA is added to the zip's
+  `host_permissions` only; its page script is registered at runtime by
+  background.js (`syncAriaContentScript`), never in the static
+  content_scripts (it would run twice).
+- Invitation links are built in the admin's browser
+  (`window.location.origin`): an admin on http://localhost hands out a
+  localhost link. Behind ngrok, open ARIA on the ngrok address first.
+- E2E recipe used this shift: sign up a throwaway admin on :3010 through
+  GoTrue (`POST localhost:54331/auth/v1/signup`, anon key from
+  docker-compose.yml) with a domain other than aria.local (own workspace,
+  admin on first load), run Playwright from `aria-demo:local`, then delete
+  the throwaway users and workspace as supabase_admin.
+
 
 - Full profile reads: the reader runs in a background (pinned) tab. Chrome
   throttles hidden tabs; LinkedIn may draw fewer sections there than in a
