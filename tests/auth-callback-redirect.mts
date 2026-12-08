@@ -44,5 +44,25 @@ ok(
   safeResponse.headers.get("location") === "https://aria.example.test/campaigns?status=active#results",
 );
 
+// Sign-up is off (owner 2026-12-08): a Microsoft account no admin added is
+// refused by GoTrue, and the sign-in page says what to do.
+const refused = new URL("https://aria.example.test/auth/callback");
+refused.searchParams.set("error", "access_denied");
+refused.searchParams.set("error_code", "signup_disabled");
+refused.searchParams.set("error_description", "Signups not allowed for this instance");
+const refusedLocation = new URL((await route.GET(new NextRequest(refused))).headers.get("location") ?? "");
+ok("a refused sign-up lands on the sign-in page", refusedLocation.origin === refused.origin && refusedLocation.pathname === "/login");
+ok("the sign-in page explains that an admin adds accounts", /Ask an ARIA admin to add you/.test(refusedLocation.searchParams.get("error") ?? ""));
+const other = new URL("https://aria.example.test/auth/callback?error=server_error&error_description=%3Cscript%3E");
+const otherLocation = new URL((await route.GET(new NextRequest(other))).headers.get("location") ?? "");
+ok("another provider error is not echoed", otherLocation.searchParams.get("error") === "Sign-in failed. Please try again.");
+
+const { readFileSync } = await import("node:fs");
+ok("self sign-up is off in the Docker stack", /GOTRUE_DISABLE_SIGNUP: "true"/.test(readFileSync("docker-compose.yml", "utf8")));
+ok(
+  "self sign-up is off for the Supabase CLI",
+  !/^enable_signup = true$/m.test(readFileSync("supabase/config.toml", "utf8").split("[auth.sms]")[0]),
+);
+
 console.log(`RESULT auth-callback-redirect: ${pass} passed, ${fail} failed`);
 if (fail > 0) process.exitCode = 1;

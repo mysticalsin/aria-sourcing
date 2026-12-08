@@ -29,9 +29,27 @@ function sameOriginRedirect(raw: string, origin: string): string {
   }
 }
 
+/** What the sign-in page says when the provider sent an error back instead
+ *  of a code. Sign-up is off: someone an admin has not added yet is refused. */
+export function oauthErrorMessage(params: URLSearchParams): string | null {
+  const error = params.get("error");
+  if (!error) return null;
+  const detail = `${params.get("error_code") ?? ""} ${params.get("error_description") ?? ""}`;
+  if (/signup_disabled|signups? not allowed/i.test(detail)) {
+    return "This account is not in ARIA yet. Ask an ARIA admin to add you on the Users page, then use the invitation link.";
+  }
+  return "Sign-in failed. Please try again.";
+}
+
 /** OAuth redirect target. Exchanges the Microsoft auth code for a session cookie. */
 export async function GET(req: NextRequest) {
   const url = new URL(req.url);
+  const providerError = oauthErrorMessage(url.searchParams);
+  if (providerError) {
+    const fail = new URL("/login", url.origin);
+    fail.searchParams.set("error", providerError);
+    return NextResponse.redirect(fail);
+  }
   const code = url.searchParams.get("code");
   // Only allow same-origin relative paths — never an absolute or protocol-relative
   // URL (open-redirect guard).

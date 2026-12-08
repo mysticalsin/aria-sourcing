@@ -114,7 +114,10 @@ services:
       GOTRUE_DB_DATABASE_URL: *auth_db_url
       GOTRUE_SITE_URL: "http://localhost:${APP_PORT:-3000}"
       GOTRUE_URI_ALLOW_LIST: "http://localhost:${APP_PORT:-3000}/**,http://127.0.0.1:${APP_PORT:-3000}/**"
-      GOTRUE_DISABLE_SIGNUP: "false"
+      # No self sign-up (owner 2026-12-08): an admin creates every account on
+      # the Users page (GoTrue admin API) and hands out an invitation link.
+      # Also blocks a first Microsoft sign-in by someone not added first.
+      GOTRUE_DISABLE_SIGNUP: "true"
       GOTRUE_JWT_ADMIN_ROLES: service_role
       GOTRUE_JWT_AUD: authenticated
       GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
