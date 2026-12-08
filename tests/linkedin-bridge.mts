@@ -567,7 +567,9 @@ test("the agents queue only through agent.ts, under the owner's standing approva
     assert.ok(next > at, `agentQueue checks ${needle} in order`);
     at = next;
   }
-  for (const needle of ['"agent_campaign_autopilots"', "contact_enabled === true", "owner_id === approval.ownerId", "revoked_at === null", 'includes("queue_linkedin")', "linkedInBridgeEnabled()"]) {
+  for (const needle of ['"agent_campaign_autopilots"', 'mode === "auto"', "owner_id === approval.ownerId", "revoked_at === null", 'includes("queue_linkedin")', "linkedInBridgeEnabled()",
+    // The admins' workspace switch and their permission for automatic sending.
+    '"agent_workspace_policies"', "autopilot_enabled === true", "auto_send_allowed === true"]) {
     assert.ok(agent.includes(needle), `agentMayQueue checks ${needle}`);
   }
   const callers = all.filter((path) => /\bagentQueue\(/.test(readFileSync(path, "utf8")) && path !== "src/lib/linkedin-bridge/agent.ts");

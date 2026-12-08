@@ -10,7 +10,8 @@ import type { TickDeps, AutopilotRow, MissionRow, AgentOutreachRow } from "../ti
 import { ownerAuthority, type Svc } from "./authority";
 import { mutateWorkspace, readWorkspace } from "./workspace";
 import { draftLinkedInOutreach } from "./draft";
-import { serviceUnifiedRepository, loadUnifiedJob, startUnifiedJob } from "@/lib/sourcing/unified-repository";
+import { closeSourcingRun, readPolicies } from "./control";
+import { serviceUnifiedRepository, loadUnifiedJob, startUnifiedJob, forgetExcludedProfiles } from "@/lib/sourcing/unified-repository";
 import { advanceUnifiedRun } from "@/lib/sourcing/unified-run";
 import { unifiedProviders } from "@/lib/sourcing/unified-providers";
 import { campaignSourcingBasis, orderedSteps, type CampaignSourcingJob } from "@/lib/sourcing/unified-contract";
@@ -21,11 +22,20 @@ import { resolveWorkspaceVaultSecret } from "@/lib/ai/vault-secret";
 import { aiSpendGate } from "@/lib/ai/spend";
 import { linkedInBridgeEnabled } from "@/lib/linkedin-bridge/policy";
 import { parseAgentAllowlist } from "../autopilot";
-import { agentContact, agentOutboxItem, agentQueue, ownerAccount } from "@/lib/linkedin-bridge/agent";
+import {
+  agentCancelQueued,
+  agentContact,
+  agentKnownRelationship,
+  agentOutboxItem,
+  agentQueue,
+  agentQueueRunReads,
+  agentReadsPending,
+  ownerAccount,
+} from "@/lib/linkedin-bridge/agent";
 
-const AUTOPILOT_COLUMNS = "id, workspace_id, campaign_id, owner_id, enabled, source_every_hours, source_limit, contact_enabled, contacts_per_run, min_score, last_source_at, last_contact_at";
-const MISSION_COLUMNS = "id, workspace_id, campaign_id, on_behalf_of, kind, status, sourcing_job_id, summary, started_at";
-const OUTREACH_COLUMNS = "id, workspace_id, campaign_id, candidate_id, owner_id, mission_id, message_id, state, kind, outbox_id, score, reason, created_at, updated_at";
+export const AUTOPILOT_COLUMNS = "id, workspace_id, campaign_id, owner_id, enabled, mode, schedule, run_hour, timezone, source_limit, contacts_per_run, min_score, last_source_at, last_contact_at, failures, last_error, last_error_at";
+export const MISSION_COLUMNS = "id, workspace_id, campaign_id, on_behalf_of, kind, status, sourcing_job_id, summary, started_at, added, reads_until";
+export const OUTREACH_COLUMNS = "id, workspace_id, campaign_id, candidate_id, owner_id, mission_id, message_id, state, mode, kind, outbox_id, score, reason, attempts, retry_at, queued_at, created_at, updated_at";
 
 function must<T>(result: { data: T | null; error: unknown }, what: string): T {
   if (result.error || result.data === null) throw new Error(`${what} unavailable.`);
@@ -47,8 +57,9 @@ export function tickDeps(svc: Svc): TickDeps {
   return {
     now: () => new Date(),
     async autopilots() {
-      return must(await svc.from("agent_campaign_autopilots").select(AUTOPILOT_COLUMNS).eq("enabled", true).limit(200), "Autopilots") as AutopilotRow[];
+      return must(await svc.from("agent_campaign_autopilots").select(AUTOPILOT_COLUMNS).order("last_source_at", { ascending: true, nullsFirst: true }).limit(500), "Autopilots") as AutopilotRow[];
     },
+    policies: (workspaceIds) => readPolicies(svc, workspaceIds),
     async updateAutopilot(row, patch) {
       const { error } = await svc.from("agent_campaign_autopilots").update({ ...patch, updated_at: new Date().toISOString() })
         .eq("id", row.id).eq("workspace_id", row.workspace_id);
@@ -78,6 +89,8 @@ export function tickDeps(svc: Svc): TickDeps {
         }
         const job = await startUnifiedJob({ workspaceId: row.workspace_id, actorId: row.owner_id, campaignId: row.campaign_id,
           requestKey: randomUUID(), snapshot: campaignSourcingBasis(campaign), steps: orderedSteps(plan) });
+        // Housekeeping, as a manual launch does: never blocks the run.
+        try { await forgetExcludedProfiles(row.workspace_id, row.campaign_id, job.id); } catch { /* next launch */ }
         return { ok: true, job };
       },
       async advance(row, job) {
@@ -86,13 +99,14 @@ export function tickDeps(svc: Svc): TickDeps {
         await advanceUnifiedRun(job, repo, unifiedProviders(read, (id) => resolveWorkspaceVaultSecret(row.workspace_id, id, "Anthropic"),
           { userId: row.owner_id, workspaceId: row.workspace_id }));
       },
+      close: (job, reason) => closeSourcingRun(svc, job, reason),
+      queueReads: (row, job) => agentQueueRunReads(svc, { ...job, actor_id: row.owner_id }),
+      readsPending: (row) => agentReadsPending(svc, row.workspace_id, row.owner_id, row.campaign_id),
     },
     missions: {
-      async running(row, kind) {
-        const { data, error } = await svc.from("agent_missions").select(MISSION_COLUMNS).eq("workspace_id", row.workspace_id)
-          .eq("campaign_id", row.campaign_id).eq("kind", kind).eq("status", "running").order("started_at", { ascending: false }).limit(1).maybeSingle();
-        if (error) throw new Error("Missions unavailable.");
-        return (data as MissionRow | null) ?? null;
+      async running() {
+        return must(await svc.from("agent_missions").select(MISSION_COLUMNS).eq("status", "running").eq("kind", "source")
+          .order("started_at", { ascending: true }).limit(200), "Missions") as MissionRow[];
       },
       async create(row, mission) {
         const finished = mission.status !== "running";
@@ -102,16 +116,22 @@ export function tickDeps(svc: Svc): TickDeps {
           summary: mission.summary ?? null, finished_at: finished ? new Date().toISOString() : null,
         }).select(MISSION_COLUMNS).single(), "Mission") as MissionRow;
       },
-      async finish(mission, status, summary) {
-        const { error } = await svc.from("agent_missions").update({ status, summary: summary.slice(0, 500), finished_at: new Date().toISOString() })
+      async finish(mission, status, summary, added) {
+        const { error } = await svc.from("agent_missions").update({
+          status, summary: summary.slice(0, 500), finished_at: new Date().toISOString(), ...(added === undefined ? {} : { added: Math.max(0, added) }),
+        }).eq("id", mission.id).eq("workspace_id", mission.workspace_id);
+        if (error) throw new Error("Mission update failed.");
+      },
+      async waitForReads(mission, until) {
+        const { error } = await svc.from("agent_missions").update({ reads_until: until, summary: "Reading the new LinkedIn profiles in full before picking." })
           .eq("id", mission.id).eq("workspace_id", mission.workspace_id);
         if (error) throw new Error("Mission update failed.");
       },
     },
     outreach: {
       async open() {
-        return must(await svc.from("agent_outreach").select(OUTREACH_COLUMNS).in("state", ["selected", "awaiting_lookup", "queued"])
-          .order("created_at", { ascending: true }).limit(200), "Agent outreach") as AgentOutreachRow[];
+        return must(await svc.from("agent_outreach").select(OUTREACH_COLUMNS).in("state", ["selected", "awaiting_lookup", "drafted", "approved", "queued"])
+          .order("created_at", { ascending: true }).limit(500), "Agent outreach") as AgentOutreachRow[];
       },
       async pickedCandidates(row) {
         const data = must(await svc.from("agent_outreach").select("candidate_id").eq("workspace_id", row.workspace_id)
@@ -130,6 +150,12 @@ export function tickDeps(svc: Svc): TickDeps {
           .eq("id", row.id).eq("workspace_id", row.workspace_id);
         if (error) throw new Error("Agent outreach update failed.");
       },
+      async queuedSince(workspaceId, ownerId, since) {
+        const { count, error } = await svc.from("agent_outreach").select("id", { count: "exact", head: true })
+          .eq("workspace_id", workspaceId).eq("owner_id", ownerId).gte("queued_at", since);
+        if (error) throw new Error("Agent outreach unavailable.");
+        return count ?? 0;
+      },
     },
     linkedin: {
       enabled: () => linkedInBridgeEnabled(),
@@ -144,11 +170,13 @@ export function tickDeps(svc: Svc): TickDeps {
         if (!result.ok) return result;
         return { ok: true, relationship: result.contact.relationship, lookupError: result.contact.lookup_error };
       },
+      known: (workspaceId, ownerId, candidateId) => agentKnownRelationship(svc, workspaceId, ownerId, candidateId),
       async queue(row, kind, body) {
         const result = await agentQueue(svc, { workspaceId: row.workspace_id, campaignId: row.campaign_id, ownerId: row.owner_id },
           { candidateId: row.candidate_id, kind, body });
         return result.ok ? { ok: true, outboxId: result.item.id } : result;
       },
+      cancel: (row) => (row.outbox_id ? agentCancelQueued(svc, row.workspace_id, row.owner_id, row.outbox_id) : Promise.resolve(true)),
       async outbox(row) {
         if (!row.outbox_id) return null;
         const item = await agentOutboxItem(svc, row.workspace_id, row.owner_id, row.outbox_id);

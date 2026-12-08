@@ -50,8 +50,9 @@ export function parseAgentAllowlist(raw: string | undefined): AgentAllowlist | n
 }
 
 /** Why the agent must not contact this candidate, or null when it may.
- *  `allow`, when set, is the only profiles the agent may contact (a safety
- *  net for demos and tests: AGENTS_LINKEDIN_ALLOWLIST). */
+ *  `allow`, when set, is the only profiles the agent may contact
+ *  automatically (a safety net for demos and tests:
+ *  AGENTS_LINKEDIN_ALLOWLIST); drafts for approval are not limited by it. */
 export function agentContactBlocker(candidate: Candidate, campaign: Campaign | undefined, state: WorkspaceState, allow: AgentAllowlist | null = null): string | null {
   if (!campaign || candidate.campaignId !== campaign.id) return "Not in this campaign.";
   if (isCandidateErasureTombstone(candidate)) return "Erased.";
@@ -133,6 +134,24 @@ export function fitInvitationNote(text: string): string {
     out = `${out} ${word}`.trim();
   }
   return `${out}…`;
+}
+
+/**
+ * The draft the autopilot prepares for a person's approval ("Find and
+ * prepare messages", or an automatic contact that cannot be sent now). It
+ * lands in the approval queue like any draft; approving it sends it from the
+ * approver's LinkedIn (owner decision 2026-11-09).
+ */
+export function agentReviewMessage(input: {
+  candidate: Candidate;
+  campaign: Campaign;
+  settings: SystemSettings;
+  gen: GeneratedOutreach;
+  draftedBy: "ai" | "template";
+  id?: string;
+}): OutreachMessage {
+  const base = newOutreachMessage(input.candidate, input.campaign, { ...input.gen, channel: "LinkedIn" }, "Casual Professional", input.settings, 1);
+  return { ...base, ...(input.id ? { id: input.id } : {}), status: "Needs Approval", approvedBy: null, draftedBy: input.draftedBy };
 }
 
 /**

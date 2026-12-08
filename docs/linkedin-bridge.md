@@ -179,44 +179,39 @@ reads on first look, on click, daily for pending invitations).
   (media.licdn.com, `profile-displayphoto`) serves it (`candidatePhotoUrl`);
   it is a signed URL that expires, the app then shows the initials.
 
-## Campaign autopilot (ADR 0002, proof of concept)
+## Campaign autopilot (ADR 0002)
 
-Owner decision 2026-11-09: test whether an agent can contact candidates on
-LinkedIn without a click per message.
+Full description: `docs/autopilot.md`. What concerns the bridge:
 
-- **Turn it on:** the campaign page has an **Autopilot** card. The person who
-  turns it on becomes the campaign's owner for the agents and signs a standing
-  approval: cadence, profiles per source, contacts per run (1-5), minimum
-  score, and a consent text. Enabling also records a delegation
-  (`agent_delegations`); **Stop all agents acting for me** revokes it.
-- **What runs:** the `agents` Compose service calls `POST /api/agent/tick`
-  every minute (`AGENT_RUNNER_SECRET`). Each tick does one bounded step:
-  1. start the campaign's durable sourcing run when it is due;
-  2. advance it;
-  3. when it ends, pick the best eligible candidates by match score:
-     Sourced, never contacted, contactable, with a LinkedIn URL;
-  4. for each pick: look the profile up through the owner's extension, write
-     the copy (Claude, template fallback), and queue it in the **owner's**
-     outbox. A 1st-degree connection gets a message, anyone else an
-     invitation with a note of 300 characters at most.
-- **Who sends:** the owner's extension, from the owner's browser, under the
-  same pacing and caps as a click. The outreach shows "Pending Manual Send",
-  approved by "ARIA agent for <owner>". When the extension reports the send,
-  the candidate becomes Contacted. Refusals and `unknown` sends are reported
-  on the card and never retried.
-- **Guards:** `src/lib/linkedin-bridge/agent.ts` is the agent's only way into
-  the outbox. Before each insert it re-reads the standing approval and the
-  delegation, the candidate's compliance flags, and the relationship.
-  `tests/linkedin-bridge.mts` checks that order and that no other code
-  inserts.
-- **Off unless:** `AGENTS_ENABLED=true` and `AGENT_RUNNER_SECRET`
-  (32+ characters) on the app, and `LINKEDIN_BRIDGE_ENABLED=true` for
-  contacts.
+- **Prepare mode (default)** never writes to the outbox: the autopilot puts a
+  LinkedIn draft in the approval queue, and the person who approves it sends
+  it from their own LinkedIn, like any approved message.
+- **Automatic mode** queues an invitation (note of 300 characters at most)
+  or a message (1st degree) into the **owner's** outbox, without a click,
+  under three conditions re-read before every insert by
+  `src/lib/linkedin-bridge/agent.ts` (`agentMayQueue`): the campaign's
+  standing approval (autopilot on, mode automatic, same owner), the owner's
+  delegation (`queue_linkedin`), and the admins' policy (autopilots on and
+  automatic sending allowed, `agent_workspace_policies`). Then the
+  candidate's compliance flags and the relationship. `tests/linkedin-bridge.mts`
+  checks that order and that no other code inserts.
+- The owner's extension sends it under the same pacing and caps as a click;
+  the autopilot adds its own cap of automatic contacts per person and day.
+  When the extension reports the send, the candidate becomes Contacted.
+  Refusals and `unknown` sends are reported and never retried.
+- Turning the autopilot off, revoking the delegation or an admin turning
+  automatic sending off cancels the agent's writes that have not started
+  sending (`agentCancelQueued`); their messages go back to approval.
+- After each search the owner's extension reads the new LinkedIn profiles in
+  full (`agentQueueRunReads`), like a scan.
+- **Off unless:** `AGENTS_ENABLED=true` and `AGENT_RUNNER_SECRET` (32+
+  characters) on the app, the `agents` service running, and
+  `LINKEDIN_BRIDGE_ENABLED=true` for anything on LinkedIn.
 - **Allowlist (demos and tests):** `AGENTS_LINKEDIN_ALLOWLIST` on the app,
   LinkedIn profile URLs or public ids separated by commas or spaces. When
-  set, the agent picks, drafts and queues only those profiles, whatever their
-  score; a value with no valid profile in it means nobody. It is checked when
-  candidates are picked and again right before the outbox insert. Unset
+  set, only those profiles can be contacted automatically (checked when
+  picking and again right before the outbox insert); the others get a draft
+  for approval. A value with no valid profile in it means nobody. Unset
   means no restriction.
 
 ## How it works
@@ -253,7 +248,8 @@ ARIA (candidate drawer, API, Postgres)        Chrome on your machine
   tricks, no randomised "human" delays (owner decision 2026-11-03: no
   bot-detection evasion).
 - **A message or an invitation leaves only when you click**, with one
-  exception: the campaign autopilot (ADR 0002, proof of concept, below).
+  exception: the campaign autopilot in automatic mode (ADR 0002, below),
+  which an admin must allow.
   Nothing else can write to the outbox: no sequence, no API key
   (`tests/linkedin-bridge.mts` checks it). Sends are paced: 40 per rolling 24 h and 90 s between two sends
   by default (`LINKEDIN_BRIDGE_DAILY_SEND_CAP`,

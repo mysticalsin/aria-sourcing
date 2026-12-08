@@ -7,23 +7,32 @@ import { validateBody } from "@/lib/api/validate";
 import { checkRateLimit, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
 import { can } from "@/lib/rbac";
 import type { Role } from "@/lib/types";
-import { agentsEnabled, serviceClient, type Svc } from "@/lib/agents/server/authority";
+import { serviceClient, type Svc } from "@/lib/agents/server/authority";
 import { readWorkspace } from "@/lib/agents/server/workspace";
+import { readPolicy, stopAgentContacts, stopAgentSearches } from "@/lib/agents/server/control";
+import { autopilotOverview } from "@/lib/agents/server/view";
 import { linkedInBridgeEnabled } from "@/lib/linkedin-bridge/policy";
-import { parseAgentAllowlist } from "@/lib/agents/autopilot";
+import { AUTOPILOT_MODES, AUTOPILOT_SCHEDULES, CAMPAIGN_NOT_READY, isValidTimeZone } from "@/lib/agents/autopilot-model";
+import { campaignAllowsLiveSourcing } from "@/lib/sourcing/campaign-lifecycle";
+import { evaluateNeedReadiness } from "@/lib/needs/readiness";
 
 /* ============================================================================
-   Campaign autopilot, for the signed-in user (ADR 0002).
+   A campaign's autopilot, for the signed-in user (ADR 0002; product rules in
+   .scratch/autopilot-product/spec.md).
 
-   GET  ?campaignId=  the campaign's autopilot, its owner, the caller's
-                      delegation, recent missions and the agent's contacts.
-   POST enable        the caller becomes the campaign's owner for the agents:
-                      a standing approval (nightly sourcing, then the best N
-                      candidates contacted on LinkedIn from the caller's own
-                      account, no click per message) plus a delegation.
-        disable       the owner (or an admin) turns it off.
-        run-now       the next tick sources this campaign.
-        revoke        the caller withdraws every delegation (all campaigns).
+   GET  ?campaignId=  the campaign's autopilot with its status, the admins'
+                      policy, the server state, recent searches and picks.
+   POST save          the caller turns it on (or changes it) and becomes its
+                      owner: mode, schedule, depth, contacts per run, minimum
+                      score. Automatic contact needs the admins' permission, a
+                      paired LinkedIn and the caller's consent; the standing
+                      approval is the saved row.
+        disable       the owner (or an admin) turns it off: the search stops,
+                      picks not acted on are released, LinkedIn writes queued
+                      by the agent that have not left go back to approval.
+        run-now       the next tick searches this campaign.
+        revoke        the caller withdraws every delegation: all their
+                      autopilots are turned off the same way.
    ========================================================================== */
 
 export const runtime = "nodejs";
@@ -31,14 +40,16 @@ export const dynamic = "force-dynamic";
 
 const campaignId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/);
 const Settings = z.object({
-  sourceEveryHours: z.number().int().min(1).max(168),
+  mode: z.enum(AUTOPILOT_MODES),
+  schedule: z.enum(AUTOPILOT_SCHEDULES),
+  runHour: z.number().int().min(0).max(23),
+  timezone: z.string().min(1).max(64).refine(isValidTimeZone, "Unknown time zone."),
   sourceLimit: z.number().int().min(1).max(20),
-  contactEnabled: z.boolean(),
   contactsPerRun: z.number().int().min(1).max(5),
   minScore: z.number().int().min(0).max(100),
 }).strict();
 const Body = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("enable"), campaignId, settings: Settings }).strict(),
+  z.object({ action: z.literal("save"), campaignId, settings: Settings, consent: z.boolean().optional() }).strict(),
   z.object({ action: z.literal("disable"), campaignId }).strict(),
   z.object({ action: z.literal("run-now"), campaignId }).strict(),
   z.object({ action: z.literal("revoke") }).strict(),
@@ -62,11 +73,6 @@ async function caller(req: NextRequest) {
   return { svc, userId: user.id, workspaceId: workspace.data, role: role.data as Role, limited: rl.ok ? null : rl.retryAfterSec };
 }
 
-async function campaignExists(svc: Svc, workspaceId: string, id: string) {
-  const ws = await readWorkspace(svc, workspaceId);
-  return ws.state.campaigns.some((c) => c.id === id);
-}
-
 async function profileName(svc: Svc, userId: string) {
   const { data } = await svc.from("profiles").select("full_name, email").eq("id", userId).maybeSingle();
   return String(data?.full_name || data?.email || "Another user");
@@ -78,37 +84,18 @@ export async function GET(req: NextRequest) {
   if (auth.limited !== null) return tooManyRequests(auth.limited);
   const id = campaignId.safeParse(req.nextUrl.searchParams.get("campaignId"));
   if (!id.success) return json({ ok: false, error: "Invalid campaign." }, 400);
-  const { svc, workspaceId, userId } = auth;
-  const [pilot, delegation, missions, outreach, account] = await Promise.all([
-    svc.from("agent_campaign_autopilots").select("*").eq("workspace_id", workspaceId).eq("campaign_id", id.data).maybeSingle(),
-    svc.from("agent_delegations").select("scopes, revoked_at, granted_at").eq("workspace_id", workspaceId).eq("user_id", userId).maybeSingle(),
-    svc.from("agent_missions").select("id, kind, status, summary, started_at, finished_at").eq("workspace_id", workspaceId)
-      .eq("campaign_id", id.data).order("started_at", { ascending: false }).limit(10),
-    svc.from("agent_outreach").select("candidate_id, state, kind, score, reason, updated_at").eq("workspace_id", workspaceId)
-      .eq("campaign_id", id.data).order("created_at", { ascending: false }).limit(30),
-    svc.from("linkedin_bridge_accounts").select("id, session_present, last_seen_at").eq("workspace_id", workspaceId).eq("user_id", userId).maybeSingle(),
-  ]);
-  if (pilot.error || delegation.error || missions.error || outreach.error || account.error) {
-    return json({ ok: false, error: "Autopilot unavailable. Check database migrations (0009)." }, 503);
+  try {
+    const overview = await autopilotOverview(auth.svc, { workspaceId: auth.workspaceId, userId: auth.userId, campaignId: id.data });
+    return json({
+      ok: true,
+      ...overview,
+      autopilot: overview.autopilots[0] ?? null,
+      permissions: { admin: auth.role === "admin", source: can(auth.role, "source") },
+    });
+  } catch (cause) {
+    console.error("[agents] autopilot view failed", cause instanceof Error ? cause.message : "error");
+    return json({ ok: false, error: "Autopilot unavailable. Check database migrations (0009, 0014)." }, 503);
   }
-  const row = pilot.data as Record<string, unknown> | null;
-  return json({
-    ok: true,
-    agentsEnabled: agentsEnabled(),
-    bridgeEnabled: linkedInBridgeEnabled(),
-    // Only the count: the allowed profiles stay on the server.
-    allowlistSize: parseAgentAllowlist(process.env.AGENTS_LINKEDIN_ALLOWLIST)?.size ?? null,
-    autopilot: row && {
-      enabled: row.enabled, mine: row.owner_id === userId, ownerName: row.owner_id === userId ? "you" : await profileName(svc, String(row.owner_id)),
-      sourceEveryHours: row.source_every_hours, sourceLimit: row.source_limit, contactEnabled: row.contact_enabled,
-      contactsPerRun: row.contacts_per_run, minScore: row.min_score, approvedAt: row.approved_at,
-      lastSourceAt: row.last_source_at, lastContactAt: row.last_contact_at,
-    },
-    delegation: delegation.data ? { active: delegation.data.revoked_at === null, scopes: delegation.data.scopes } : null,
-    linkedin: { connected: Boolean(account.data), lastSeenAt: account.data?.last_seen_at ?? null },
-    missions: missions.data ?? [],
-    contacts: outreach.data ?? [],
-  });
 }
 
 export async function POST(req: NextRequest) {
@@ -126,27 +113,55 @@ export async function POST(req: NextRequest) {
       const { error } = await svc.from("agent_delegations").update({ revoked_at: now, updated_at: now })
         .eq("workspace_id", workspaceId).eq("user_id", userId);
       if (error) throw new Error("revoke");
-      return json({ ok: true });
+      // "Stop all agents acting for me" means it: every autopilot of the
+      // caller is off, its search stopped, its unsent writes back to approval.
+      const { error: offError } = await svc.from("agent_campaign_autopilots").update({ enabled: false, updated_at: now })
+        .eq("workspace_id", workspaceId).eq("owner_id", userId);
+      if (offError) throw new Error("revoke");
+      await stopAgentSearches(svc, { workspaceId, ownerId: userId }, "Stopped: you withdrew the agents.");
+      const stopped = await stopAgentContacts(svc, { workspaceId, ownerId: userId }, { release: true });
+      return json({ ok: true, ...stopped });
     }
-    if (!(await campaignExists(svc, workspaceId, input.campaignId))) return json({ ok: false, error: "Campaign not found." }, 404);
-    const existing = await svc.from("agent_campaign_autopilots").select("owner_id, enabled")
+
+    const ws = await readWorkspace(svc, workspaceId);
+    const campaign = ws.state.campaigns.find((c) => c.id === input.campaignId);
+    if (!campaign) return json({ ok: false, error: "Campaign not found." }, 404);
+    const existing = await svc.from("agent_campaign_autopilots").select("owner_id, enabled, mode")
       .eq("workspace_id", workspaceId).eq("campaign_id", input.campaignId).maybeSingle();
     if (existing.error) throw new Error("read");
-    const ownedByOther = existing.data && existing.data.owner_id !== userId;
+    const ownedByOther = Boolean(existing.data && existing.data.owner_id !== userId);
     const administrator = role === "admin";
+    const policy = await readPolicy(svc, workspaceId);
 
-    if (input.action === "enable") {
+    if (input.action === "save") {
       if (!can(role, "source")) return json({ ok: false, error: "Sourcing permission required." }, 403);
+      if (!policy.autopilotEnabled) return json({ ok: false, error: "Autopilot is off for this workspace. An admin can turn it on in Autopilot." }, 409);
       if (ownedByOther && existing.data?.enabled) {
-        return json({ ok: false, error: `${await profileName(svc, String(existing.data.owner_id))} already runs this campaign's autopilot. They (or an admin) must turn it off first.` }, 409);
+        return json({ ok: false, error: `${await profileName(svc, String(existing.data.owner_id))} runs this campaign's autopilot. They (or an admin) must turn it off first.` }, 409);
+      }
+      if (!campaignAllowsLiveSourcing(campaign.status) || !evaluateNeedReadiness(campaign.jobAnalysis).ready) {
+        return json({ ok: false, error: CAMPAIGN_NOT_READY }, 409);
       }
       const s = input.settings;
+      if (s.mode === "auto") {
+        if (!policy.autoSendAllowed) return json({ ok: false, error: "Automatic sending is not allowed in this workspace. Choose \"Find and prepare messages\", or ask an admin." }, 409);
+        if (!linkedInBridgeEnabled()) return json({ ok: false, error: "The LinkedIn bridge is off on this server: automatic contact is not possible." }, 409);
+        const account = await svc.from("linkedin_bridge_accounts").select("id").eq("workspace_id", workspaceId).eq("user_id", userId).maybeSingle();
+        if (account.error) throw new Error("account");
+        if (!account.data) return json({ ok: false, error: "Connect your LinkedIn in Settings > Integrations before turning on automatic contact." }, 409);
+        if (input.consent !== true) return json({ ok: false, error: "Tick the approval to let the autopilot send from your LinkedIn." }, 400);
+      }
+      // A mode with less autonomy than before stops what the old one started.
+      const previous = existing.data?.enabled ? existing.data.mode as string : null;
+      if (previous === "auto" && s.mode !== "auto") await stopAgentContacts(svc, { workspaceId, campaignId: input.campaignId }, { release: false });
+      if (previous && previous !== "source" && s.mode === "source") await stopAgentContacts(svc, { workspaceId, campaignId: input.campaignId }, { release: true });
       const pilot = await svc.from("agent_campaign_autopilots").upsert({
         workspace_id: workspaceId, campaign_id: input.campaignId, owner_id: userId, enabled: true,
-        source_every_hours: s.sourceEveryHours, source_limit: s.sourceLimit, contact_enabled: s.contactEnabled,
-        contacts_per_run: s.contactsPerRun, min_score: s.minScore, approved_at: now, updated_at: now,
+        mode: s.mode, schedule: s.schedule, run_hour: s.runHour, timezone: s.timezone,
+        source_limit: s.sourceLimit, contacts_per_run: s.contactsPerRun, min_score: s.minScore,
+        failures: 0, last_error: null, last_error_at: null, approved_at: now, updated_at: now,
       }, { onConflict: "workspace_id,campaign_id" });
-      if (pilot.error) throw new Error("enable");
+      if (pilot.error) throw new Error("save");
       const delegation = await svc.from("agent_delegations").upsert({
         workspace_id: workspaceId, user_id: userId, scopes: ["source", "draft", "queue_linkedin"],
         granted_at: now, revoked_at: null, updated_at: now,
@@ -154,13 +169,25 @@ export async function POST(req: NextRequest) {
       if (delegation.error) throw new Error("delegate");
       return json({ ok: true });
     }
+
     if (!existing.data) return json({ ok: false, error: "This campaign has no autopilot." }, 404);
     if (ownedByOther && !administrator) return json({ ok: false, error: "Only the campaign's autopilot owner or an admin can change it." }, 403);
-    const patch = input.action === "disable" ? { enabled: false, updated_at: now } : { last_source_at: null, updated_at: now };
-    const { error } = await svc.from("agent_campaign_autopilots").update(patch).eq("workspace_id", workspaceId).eq("campaign_id", input.campaignId);
+    if (input.action === "disable") {
+      const { error } = await svc.from("agent_campaign_autopilots").update({ enabled: false, updated_at: now })
+        .eq("workspace_id", workspaceId).eq("campaign_id", input.campaignId);
+      if (error) throw new Error("update");
+      await stopAgentSearches(svc, { workspaceId, campaignId: input.campaignId }, "Stopped: the autopilot was turned off.");
+      const stopped = await stopAgentContacts(svc, { workspaceId, campaignId: input.campaignId }, { release: true });
+      return json({ ok: true, ...stopped });
+    }
+    if (!existing.data.enabled) return json({ ok: false, error: "Turn the autopilot on first." }, 409);
+    if (!policy.autopilotEnabled) return json({ ok: false, error: "Autopilot is off for this workspace." }, 409);
+    const { error } = await svc.from("agent_campaign_autopilots").update({ last_source_at: null, failures: 0, last_error: null, last_error_at: null, updated_at: now })
+      .eq("workspace_id", workspaceId).eq("campaign_id", input.campaignId);
     if (error) throw new Error("update");
     return json({ ok: true });
-  } catch {
-    return json({ ok: false, error: "Autopilot could not be saved. Check database migrations (0009)." }, 503);
+  } catch (cause) {
+    console.error("[agents] autopilot change failed", cause instanceof Error ? cause.message : "error");
+    return json({ ok: false, error: "Autopilot could not be saved. Check database migrations (0009, 0014)." }, 503);
   }
 }

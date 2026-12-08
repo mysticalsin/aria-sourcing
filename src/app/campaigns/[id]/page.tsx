@@ -1104,7 +1104,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
         requestAnimationFrame(() => document.getElementById(`${idBase}-candidates`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
       }} />}
       {supabaseEnabled && can(role, "outreach") && (
-        <CampaignAutopilotCard key={`autopilot-${c.id}`} campaignId={c.id} candidateName={(cid) => { const found = candidates.find((x) => x.id === cid); return found ? applyConfidentiality(found, { confidentialityMode: Boolean(settings.confidentialityMode), reveal: hasOutreachPurpose(found.stage) }).name : "Candidate"; }} />
+        <CampaignAutopilotCard key={`autopilot-${c.id}`} campaignId={c.id} onOpenCandidate={(cid) => { const found = candidates.find((x) => x.id === cid); if (found) openCandidate(found); }} candidateName={(cid) => { const found = candidates.find((x) => x.id === cid); return found ? applyConfidentiality(found, { confidentialityMode: Boolean(settings.confidentialityMode), reveal: hasOutreachPurpose(found.stage) }).name : "Candidate"; }} />
       )}
 
       <Tabs items={tabs} value={tab} onValueChange={setTab} idBase={idBase} className="mb-6" />

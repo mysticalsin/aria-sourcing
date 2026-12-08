@@ -13,6 +13,7 @@ import {
   Brain,
   Coins,
   UserCog,
+  Bot,
   type LucideIcon,
 } from "lucide-react";
 import { can, type Permission } from "@/lib/rbac";
@@ -91,6 +92,14 @@ const ALL_NAV_ITEMS: NavItem[] = [
     match: CANDIDATE_TABS.map((t) => t.href),
   },
   { href: "/funnel", label: "Pipeline", icon: Workflow, section: "Recruit", description: "Hiring pipeline by stage" },
+  {
+    href: "/autopilot",
+    label: "Autopilot",
+    icon: Bot,
+    section: "Recruit",
+    description: "Scheduled searches and first messages, per campaign",
+    permission: "outreach",
+  },
   { href: "/outreach", label: "Outreach", icon: Send, section: "Engage", description: "Messages awaiting approval" },
   { href: "/replies", label: "Replies", icon: MessageSquareReply, section: "Engage", description: "Candidate replies" },
   { href: "/calendar", label: "Calendar", icon: CalendarDays, section: "Engage", description: "Interview bookings" },

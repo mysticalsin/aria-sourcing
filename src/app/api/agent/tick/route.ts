@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { agentsEnabled, runnerAuthorized, serviceClient } from "@/lib/agents/server/authority";
 import { tickDeps } from "@/lib/agents/server/deps";
+import { recordHeartbeat } from "@/lib/agents/server/control";
 import { runTick } from "@/lib/agents/tick";
 
 export const runtime = "nodejs";
@@ -10,6 +11,9 @@ export const maxDuration = 300;
 
 /** One tick at a time per app instance: the runner is sequential, a second caller waits its turn. */
 let busy = false;
+/** Drafts waiting for approval are followed every 2 minutes (one workspace read each). */
+const REVIEW_EVERY_MS = 120_000;
+let lastReviews = 0;
 
 function json(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -28,7 +32,11 @@ export async function POST(req: NextRequest) {
   if (busy) return json({ ok: false, busy: true }, 409);
   busy = true;
   try {
-    const result = await runTick(tickDeps(svc));
+    // The pages tell when the agents service stops checking in.
+    await recordHeartbeat(svc);
+    const reviews = Date.now() - lastReviews >= REVIEW_EVERY_MS;
+    if (reviews) lastReviews = Date.now();
+    const result = await runTick(tickDeps(svc), { reviews });
     return json({ ok: true, ...result });
   } catch (cause) {
     // Messages are ours (no row content); keep them short.

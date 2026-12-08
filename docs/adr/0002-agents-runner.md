@@ -79,3 +79,22 @@ with fakes in `tests/agents-autopilot.mts`), `src/lib/agents/server/*`,
   real candidates beyond the POC.
 - The ADR 0001 rule that no agent platform or Kubernetes is needed still
   holds: one more Compose service, same image.
+
+## Update (2026-12-08, shift 479): autopilot as a product
+
+Owner ask: make the autopilot reliable and a product that saves recruiters
+time, with an admin switch for the whole workspace. Audit and spec:
+`.scratch/autopilot-product/spec.md`; description: `docs/autopilot.md`.
+
+- Three modes per campaign: find candidates; find and prepare messages for
+  approval (default, no automatic send); find and contact automatically
+  (this ADR's standing approval). Automatic mode falls back to approval
+  whenever it cannot send.
+- Admins' workspace policy (`agent_workspace_policies`, migration 0014):
+  autopilots on/off (default off), automatic sending allowed (default off),
+  automatic contacts per person and day. `agentMayQueue` also requires it.
+- Schedules at an hour of the owner's time zone replace "every N hours".
+- Reliability: errors kept per contact and per campaign with retries and
+  back-off; owner or server conditions never burn a pick; turning off
+  closes the running search and cancels unsent agent writes; a runner
+  heartbeat (`agent_runner_status`) tells the pages when the service stops.

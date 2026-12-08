@@ -2,9 +2,11 @@
    The agents runner's only way into the LinkedIn bridge (ADR 0002, POC).
 
    A campaign owner signed a standing approval for one campaign (an enabled
-   `agent_campaign_autopilots` row with contact on) and a delegation with the
-   `queue_linkedin` scope. Under both, and only then, the agent may queue an
-   invitation or a message into that owner's own outbox. Their extension sends
+   `agent_campaign_autopilots` row in automatic mode) and a delegation with
+   the `queue_linkedin` scope, and the workspace's admins allow autopilots
+   and automatic sending (`agent_workspace_policies`). Under all three, and
+   only then, the agent may queue an invitation or a message into that
+   owner's own outbox. Their extension sends
    it from their browser, with the same pacing and caps as a click
    (policy.ts); nothing here raises them.
 
@@ -21,6 +23,7 @@ import {
   contactBlock,
   contactForCandidate,
   ensureContact,
+  transitionOutbox,
   updateContact,
   type BridgeAccount,
   type ContactRow,
@@ -29,6 +32,8 @@ import {
 } from "./server";
 import { linkedInBridgeEnabled } from "./policy";
 import { publicIdFromProfileUrl } from "../linkedin-profile-url";
+import { queueScanReads } from "./scan-reads";
+import type { CampaignSourcingJob } from "@/lib/sourcing/unified-contract";
 
 const MAX_WAITING = 100;
 const INVITATION_NOTE_MAX = 300;
@@ -39,22 +44,26 @@ export interface AgentApproval {
   ownerId: string;
 }
 
-/** The standing approval and the delegation both still hold. */
+/** The standing approval, the delegation and the admins' policy all still hold. */
 export async function agentMayQueue(svc: Svc, approval: AgentApproval): Promise<boolean> {
   if (!linkedInBridgeEnabled()) return false;
-  const [pilot, delegation] = await Promise.all([
-    svc.from("agent_campaign_autopilots").select("enabled, contact_enabled, owner_id")
+  const [pilot, delegation, policy] = await Promise.all([
+    svc.from("agent_campaign_autopilots").select("enabled, mode, owner_id")
       .eq("workspace_id", approval.workspaceId).eq("campaign_id", approval.campaignId).maybeSingle(),
     svc.from("agent_delegations").select("scopes, revoked_at")
       .eq("workspace_id", approval.workspaceId).eq("user_id", approval.ownerId).maybeSingle(),
+    svc.from("agent_workspace_policies").select("autopilot_enabled, auto_send_allowed")
+      .eq("workspace_id", approval.workspaceId).maybeSingle(),
   ]);
-  if (pilot.error || delegation.error || !pilot.data || !delegation.data) return false;
+  if (pilot.error || delegation.error || policy.error || !pilot.data || !delegation.data || !policy.data) return false;
   return pilot.data.enabled === true
-    && pilot.data.contact_enabled === true
+    && pilot.data.mode === "auto"
     && pilot.data.owner_id === approval.ownerId
     && delegation.data.revoked_at === null
     && Array.isArray(delegation.data.scopes)
-    && delegation.data.scopes.includes("queue_linkedin");
+    && delegation.data.scopes.includes("queue_linkedin")
+    && policy.data.autopilot_enabled === true
+    && policy.data.auto_send_allowed === true;
 }
 
 /** The owner's paired LinkedIn account, if any. */
@@ -178,4 +187,53 @@ export async function agentOutboxItem(svc: Svc, workspaceId: string, ownerId: st
     .eq("account_id", account.id).eq("id", outboxId).maybeSingle();
   if (error) throw new Error("linkedin_bridge_outbox read failed");
   return (data as OutboxRow | null) ?? null;
+}
+
+/** The relationship already known for this candidate, without asking the
+ *  extension for a look-up (no profile view). Null: not known yet. */
+export async function agentKnownRelationship(svc: Svc, workspaceId: string, ownerId: string, candidateId: string): Promise<ContactRow["relationship"] | null> {
+  const account = await ownerAccount(svc, workspaceId, ownerId);
+  if (!account) return null;
+  const contact = await contactForCandidate(svc, account.id, candidateId);
+  return contact && contact.relationship !== "unknown" ? contact.relationship : null;
+}
+
+/**
+ * Cancel a write the agent queued that has not started sending (the kill
+ * switch: autopilot turned off, automatic sending disallowed). True when it
+ * can no longer leave; false when it is being sent or already sent.
+ */
+export async function agentCancelQueued(svc: Svc, workspaceId: string, ownerId: string, outboxId: string): Promise<boolean> {
+  const account = await ownerAccount(svc, workspaceId, ownerId);
+  if (!account) return true;
+  const { data, error } = await svc.from("linkedin_bridge_outbox").select("id, account_id, status")
+    .eq("account_id", account.id).eq("id", outboxId).maybeSingle();
+  if (error) throw new Error("linkedin_bridge_outbox read failed");
+  const item = data as Pick<OutboxRow, "id" | "account_id" | "status"> | null;
+  if (!item || item.status === "cancelled" || item.status === "failed") return true;
+  if (item.status !== "queued" && item.status !== "resolving") return false;
+  return transitionOutbox(svc, item, { status: "cancelled", claim_until: null });
+}
+
+/**
+ * The autopilot's search is over: its LinkedIn profiles go to the owner's
+ * extension for full reads, like a scan (owner 2026-12-07). Null when the
+ * bridge is off or the owner has no paired extension (nothing to wait for).
+ */
+export async function agentQueueRunReads(svc: Svc, job: CampaignSourcingJob): Promise<number | null> {
+  if (!linkedInBridgeEnabled()) return null;
+  const account = await ownerAccount(svc, job.workspace_id, job.actor_id);
+  if (!account) return null;
+  await queueScanReads(job);
+  return agentReadsPending(svc, job.workspace_id, job.actor_id, job.campaign_id);
+}
+
+/** The owner's full reads of a campaign still waiting or in progress. */
+export async function agentReadsPending(svc: Svc, workspaceId: string, ownerId: string, campaignId: string): Promise<number> {
+  const account = await ownerAccount(svc, workspaceId, ownerId);
+  if (!account) return 0;
+  const { count, error } = await svc.from("linkedin_bridge_profile_reads").select("id", { count: "exact", head: true })
+    .eq("account_id", account.id).eq("campaign_id", campaignId).in("status", ["queued", "reading"]);
+  if (error) throw new Error("linkedin_bridge_profile_reads read failed");
+  return count ?? 0;
 }

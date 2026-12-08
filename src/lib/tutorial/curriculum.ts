@@ -296,10 +296,10 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
       },
       {
         id: "engage-autopilot",
-        title: "Autopilot (proof of concept)",
+        title: "Autopilot",
         body:
-          "On a campaign, the autopilot can search on a schedule and contact the best candidates from your LinkedIn, under an approval you sign for that campaign alone. The server can restrict it to a list of allowed profiles.",
-        tryIt: "Open a campaign and read the Autopilot card. You do not need to turn it on for this tutorial.",
+          "On a campaign, the autopilot searches for new candidates on a schedule (say weekdays at 08:00), picks the best and prepares their first LinkedIn message for your approval. An admin turns it on for the workspace and decides whether it may also send without a click. The Autopilot page shows every campaign's autopilot.",
+        tryIt: "Open a campaign and read its Autopilot card. You do not need to turn it on for this tutorial.",
         route: "/campaigns",
         page: "Campaigns",
         alsoOn: ["/campaigns/*"],
