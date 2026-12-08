@@ -18,7 +18,7 @@ import { clearDiscoveryCriteria, clearWebSearchDiscovery } from "@/lib/sourcing/
 import { webSearchAnthropicConfig } from "@/lib/sourcing/claude-web-search";
 import { projectSourcingAgentWorkspace } from "@/lib/sourcing/sourcing-agent-contract";
 import { resolveWorkspaceVaultSecret } from "@/lib/ai/vault-secret";
-import { aiBudgetStatus } from "@/lib/ai/usage";
+import { aiSpendGate } from "@/lib/ai/spend";
 import { linkedInBridgeEnabled } from "@/lib/linkedin-bridge/policy";
 import { parseAgentAllowlist } from "../autopilot";
 import { agentContact, agentOutboxItem, agentQueue, ownerAccount } from "@/lib/linkedin-bridge/agent";
@@ -58,8 +58,9 @@ export function tickDeps(svc: Svc): TickDeps {
     readState,
     mutateState: (workspaceId, change) => mutateWorkspace(svc, workspaceId, change),
     sourcing: {
-      webSearchReady(state) {
-        return Boolean(webSearchAnthropicConfig(state.settings)) && aiBudgetStatus().ok;
+      async webSearchReady(state, row) {
+        if (!webSearchAnthropicConfig(state.settings)) return false;
+        return (await aiSpendGate({ userId: row.owner_id, workspaceId: row.workspace_id })).ok;
       },
       async activeJob(row) {
         const { data, error } = await svc.from("campaign_sourcing_jobs").select("*").eq("workspace_id", row.workspace_id)
@@ -82,7 +83,8 @@ export function tickDeps(svc: Svc): TickDeps {
       async advance(row, job) {
         const read = sourcingReader(row);
         const repo = serviceUnifiedRepository(row.workspace_id, row.owner_id, read);
-        await advanceUnifiedRun(job, repo, unifiedProviders(read, (id) => resolveWorkspaceVaultSecret(row.workspace_id, id, "Anthropic")));
+        await advanceUnifiedRun(job, repo, unifiedProviders(read, (id) => resolveWorkspaceVaultSecret(row.workspace_id, id, "Anthropic"),
+          { userId: row.owner_id, workspaceId: row.workspace_id }));
       },
     },
     missions: {
@@ -153,11 +155,12 @@ export function tickDeps(svc: Svc): TickDeps {
         return item ? { status: item.status, error: item.error, sentAt: item.sent_at } : null;
       },
     },
-    async draft({ workspaceId, state, candidateId, kind }) {
+    async draft({ workspaceId, state, candidateId, kind, ownerId }) {
       const candidate = state.candidates.find((c) => c.id === candidateId);
       const campaign = candidate && state.campaigns.find((c) => c.id === candidate.campaignId);
       if (!candidate || !campaign) return null;
-      return draftLinkedInOutreach({ workspaceId, settings: state.settings, skills: state.skills, candidate, campaign, kind });
+      return draftLinkedInOutreach({ workspaceId, settings: state.settings, skills: state.skills, candidate, campaign, kind,
+        actor: { userId: ownerId, workspaceId } });
     },
   };
 }

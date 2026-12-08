@@ -10,7 +10,7 @@ import {
   validateCandidateBoundText,
 } from "@/lib/agent-disclosure-policy";
 import { DEFAULT_MODEL, VAULT_PROVIDER, resolveAiProvider, type AiProviderSlug } from "@/lib/ai/provider";
-import { aiBudgetStatus } from "@/lib/ai/usage";
+import { aiSpendGate } from "@/lib/ai/spend";
 import { resolveProviderEndpoint } from "@/lib/ai/endpoint";
 import { SOURCING_TOOL_DEFS, makeSourcingToolRunner } from "@/lib/ai/sourcing-tools";
 import { runAnthropicWithTools, runOpenAiWithTools, type ResolvedMcpServer } from "@/lib/ai/tool-loop";
@@ -293,7 +293,7 @@ async function handlePost(req: NextRequest, correlationId: string) {
   const cloudConfig =
     resolvedCloud &&
     (resolvedCloud.provider === "local" || resolvedCloud.apiKeyId) &&
-    (resolvedCloud.provider !== "anthropic" || aiBudgetStatus().ok)
+    (resolvedCloud.provider !== "anthropic" || (await aiSpendGate({ userId: user.id, workspaceId })).ok)
       ? resolvedCloud
       : null;
   const deterministic = !cloudConfig;
@@ -562,6 +562,7 @@ async function handlePost(req: NextRequest, correlationId: string) {
               beforeExternalCall: async () => (await currentAuthority()).ok,
               task: "sourcing",
               activity: "sourcing-agent",
+              actor: { userId: user.id, workspaceId },
             })
           : await runOpenAiWithTools({
               provider: cloudSlug,

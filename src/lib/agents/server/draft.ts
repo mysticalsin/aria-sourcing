@@ -14,7 +14,8 @@ import { generateOutreach, type GeneratedOutreach } from "@/lib/mock-ai";
 import { buildOutreachPrompt, parseOutreachDraft } from "@/lib/ai/generate";
 import { buildCloudRequest, cloudStopProblem, parseCloudResponse, resolveAiProvider, VAULT_PROVIDER } from "@/lib/ai/provider";
 import { TASK_SYSTEM } from "@/lib/ai/task-system";
-import { aiBudgetStatus, recordAiUsage, type AnthropicUsage } from "@/lib/ai/usage";
+import type { AnthropicUsage } from "@/lib/ai/usage";
+import { aiSpendGate, recordAiSpend, type AiActor } from "@/lib/ai/spend";
 import { resolveWorkspaceVaultSecret } from "@/lib/ai/vault-secret";
 import { candidateDisclosureContextForCampaignLike } from "@/lib/agent-disclosure-policy";
 import { humanizeText } from "@/lib/humanizer";
@@ -28,10 +29,10 @@ export interface AgentDraft {
 
 const UPSTREAM_TIMEOUT_MS = 45_000;
 
-async function claudeText(workspaceId: string, settings: SystemSettings, prompt: string): Promise<string | null> {
+async function claudeText(workspaceId: string, settings: SystemSettings, prompt: string, actor: AiActor): Promise<string | null> {
   const config = resolveAiProvider(settings, "outreach");
   if (!config || config.provider !== "anthropic" || !config.apiKeyId) return null;
-  if (!aiBudgetStatus().ok) return null;
+  if (!(await aiSpendGate(actor)).ok) return null;
   const key = await resolveWorkspaceVaultSecret(workspaceId, config.apiKeyId, VAULT_PROVIDER.anthropic);
   if (!key) return null;
   const { url, headers, body } = buildCloudRequest("anthropic", config.model, TASK_SYSTEM.outreach, prompt, key, 2048, undefined, "outreach");
@@ -43,7 +44,7 @@ async function claudeText(workspaceId: string, settings: SystemSettings, prompt:
     }
     const json = await res.json().catch(() => null);
     const usage = (json as { usage?: AnthropicUsage } | null)?.usage;
-    if (usage) recordAiUsage({ task: "outreach", activity: "first-contact", model: config.model, usage });
+    if (usage) await recordAiSpend({ task: "outreach", activity: "first-contact", model: config.model, usage, actor });
     if (cloudStopProblem("anthropic", json)) return null;
     return parseCloudResponse("anthropic", json) || null;
   } catch (cause) {
@@ -60,6 +61,8 @@ export async function draftLinkedInOutreach(input: {
   candidate: Candidate;
   campaign: Campaign;
   kind: "message" | "invitation";
+  /** The autopilot's owner: their AI quota applies and the draft is billed to them. */
+  actor: AiActor;
 }): Promise<AgentDraft> {
   const { candidate, campaign, settings, kind } = input;
   const tone = effectiveTone(input.skills);
@@ -84,7 +87,7 @@ export async function draftLinkedInOutreach(input: {
     language,
   });
   const guardrails = [settings.guardrails?.ariaPrompt, linkedInCopyRule(kind)].filter(Boolean).join("\n\n");
-  const text = await claudeText(input.workspaceId, settings, `${guardrails}\n\n${basePrompt}`);
+  const text = await claudeText(input.workspaceId, settings, `${guardrails}\n\n${basePrompt}`, input.actor);
   const parsed = text ? parseOutreachDraft(text, "LinkedIn", template.subject) : null;
   if (!parsed) return { gen: fit(template), draftedBy: "template" };
   return {

@@ -21,6 +21,7 @@ export const testManifest = {
     {"id":"container-runtime","executable":"node","argv":["--import","tsx","--test","tests/container-runtime.mts"]},
     {"id":"setup-status-route","executable":"node","argv":["--experimental-test-module-mocks","--import","tsx","--test","tests/setup-status-route.mts"]},
     {"id":"ai-usage-route","executable":"node","argv":["--experimental-test-module-mocks","--import","tsx","--test","tests/ai-usage-route.mts"]},
+    {"id":"ai-user-quota","executable":"node","argv":["--import","tsx","--test","tests/ai-user-quota.mts"]},
     {"id":"public-fetch","executable":"tsx","argv":["tests/public-fetch.mts"]},
     {"id":"public-fetch-node-transport","executable":"tsx","argv":["tests/public-fetch-node-transport.mts"]},
     {"id":"schema-baseline-contract","executable":"node","argv":["--import","tsx","--test","tests/schema-baseline-contract.mts"]},
@@ -207,6 +208,7 @@ export const testManifest = {
       "sourcing-learning-authority",
     ],
     "application": [
+      "ai-user-quota",
       "fleet",
       "humanizer",
       "mock-ai",

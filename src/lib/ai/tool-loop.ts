@@ -25,7 +25,8 @@ import {
   type AiProviderSlug,
 } from "@/lib/ai/provider";
 import type { AiTask } from "@/lib/ai/generate";
-import { aiBudgetStatus, recordAiUsage, type AnthropicUsage } from "@/lib/ai/usage";
+import type { AnthropicUsage } from "@/lib/ai/usage";
+import { aiSpendGate, recordAiSpend, type AiActor } from "@/lib/ai/spend";
 import type { AiActivity } from "@/lib/ai/activities";
 import { resolveProviderEndpoint } from "@/lib/ai/endpoint";
 import { BUILTIN_WEB_URL, runWebTool } from "@/lib/ai/web-tools";
@@ -294,6 +295,8 @@ export async function runAnthropicWithTools(args: {
   task?: AiTask;
   /** Business reason for the cost page; derived from the task when absent. */
   activity?: AiActivity;
+  /** Who the calls are for: their monthly AI quota applies and they are billed. */
+  actor?: AiActor | null;
 }): Promise<{ ok: boolean; text?: string; reason?: string; toolCalls: ToolCallRecord[] }> {
   const { model, system, prompt, key, servers } = args;
   const profile = args.task && anthropicSupportsEffort(model) ? ANTHROPIC_TASK_PROFILE[args.task] : undefined;
@@ -319,7 +322,7 @@ export async function runAnthropicWithTools(args: {
     if (args.beforeExternalCall && !(await args.beforeExternalCall())) {
       return { ok: false, reason: "Authority changed.", toolCalls };
     }
-    const budget = aiBudgetStatus();
+    const budget = await aiSpendGate(args.actor);
     if (!budget.ok) return { ok: false, reason: budget.reason, toolCalls };
     let res: Response;
     try {
@@ -370,7 +373,7 @@ export async function runAnthropicWithTools(args: {
         toolCalls,
       };
     }
-    if (json?.usage) recordAiUsage({ task: args.task ?? "chat", activity: args.activity, model, usage: json.usage });
+    if (json?.usage) await recordAiSpend({ task: args.task ?? "chat", activity: args.activity, model, usage: json.usage, actor: args.actor });
     const stopProblem = cloudStopProblem("anthropic", json);
     if (stopProblem) return { ok: false, reason: stopProblem, toolCalls };
     const content = json?.content;

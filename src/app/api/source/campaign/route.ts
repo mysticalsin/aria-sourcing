@@ -14,7 +14,7 @@ import { clearDiscoveryCriteria, clearWebSearchDiscovery } from "@/lib/sourcing/
 import { webSearchAnthropicConfig } from "@/lib/sourcing/claude-web-search";
 import { unifiedProviders } from "@/lib/sourcing/unified-providers";
 import { resolveVaultSecret } from "@/lib/ai/vault-secret";
-import { aiBudgetStatus } from "@/lib/ai/usage";
+import { aiSpendGate } from "@/lib/ai/spend";
 import { queueScanReads } from "@/lib/linkedin-bridge/scan-reads";
 
 export const runtime = "nodejs";
@@ -82,7 +82,7 @@ export async function POST(req: NextRequest) {
         if (!webSearchAnthropicConfig(ws.state.settings)) {
           return json({ ok: false, error: "Add an Anthropic key in Settings → AI & Models or deselect web search." }, 409);
         }
-        const budget = aiBudgetStatus();
+        const budget = await aiSpendGate({ userId: auth.actorId, workspaceId: auth.workspaceId });
         if (!budget.ok) return json({ ok: false, error: `${budget.reason} Deselect web search or wait for the next period.` }, 409);
       }
       const job = await startUnifiedJob({ ...auth, campaignId: input.campaignId, requestKey: input.requestKey,
@@ -105,7 +105,8 @@ export async function POST(req: NextRequest) {
       if (error) throw new Error("Run could not be closed.");
     } else {
       const repo = unifiedRepository(auth.session, auth.workspaceId, auth.actorId, job.campaign_id);
-      try { await advanceUnifiedRun(job, repo, unifiedProviders(() => repo.readWorkspace(), (id) => resolveVaultSecret(id, "Anthropic"))); } catch (err) {
+      try { await advanceUnifiedRun(job, repo, unifiedProviders(() => repo.readWorkspace(), (id) => resolveVaultSecret(id, "Anthropic"),
+        { userId: auth.actorId, workspaceId: auth.workspaceId })); } catch (err) {
         console.error(JSON.stringify({ event: "campaign_sourcing_advance_error", error: err instanceof Error ? `${err.name}: ${err.message}`.slice(0, 300) : "unknown" }));
         // Completion may have committed before a secondary quota receipt failed.
         const latest = await loadUnifiedJob(auth.workspaceId, input.runId);

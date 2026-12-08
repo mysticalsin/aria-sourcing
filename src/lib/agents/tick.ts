@@ -90,7 +90,8 @@ export interface TickDeps {
   readState(workspaceId: string): Promise<WorkspaceState>;
   mutateState(workspaceId: string, change: (state: WorkspaceState) => WorkspaceState | null): Promise<WorkspaceState | null>;
   sourcing: {
-    webSearchReady(state: WorkspaceState): boolean;
+    /** Web search configured and within the workspace caps and the owner's AI quota. */
+    webSearchReady(state: WorkspaceState, row: AutopilotRow): boolean | Promise<boolean>;
     activeJob(row: AutopilotRow): Promise<CampaignSourcingJob | null>;
     job(workspaceId: string, id: string): Promise<CampaignSourcingJob | null>;
     start(row: AutopilotRow, campaign: Campaign, plan: SourceChoice[]): Promise<{ ok: true; job: CampaignSourcingJob } | { ok: false; reason: string }>;
@@ -116,7 +117,8 @@ export interface TickDeps {
     queue(row: AgentOutreachRow, kind: "message" | "invitation", body: string): Promise<QueueOutcome>;
     outbox(row: AgentOutreachRow): Promise<OutboxStatus | null>;
   };
-  draft(input: { workspaceId: string; state: WorkspaceState; candidateId: string; kind: "message" | "invitation" }): Promise<AgentDraft | null>;
+  /** `ownerId`: the autopilot's owner, whose AI quota applies to the draft. */
+  draft(input: { workspaceId: string; state: WorkspaceState; candidateId: string; kind: "message" | "invitation"; ownerId: string }): Promise<AgentDraft | null>;
 }
 
 export interface TickResult {
@@ -253,7 +255,7 @@ async function contactOne(deps: TickDeps, row: AgentOutreachRow, pilots: Autopil
 
   let body = drafted?.body;
   if (!drafted) {
-    const draft = await deps.draft({ workspaceId: row.workspace_id, state, candidateId: candidate.id, kind });
+    const draft = await deps.draft({ workspaceId: row.workspace_id, state, candidateId: candidate.id, kind, ownerId: row.owner_id });
     if (!draft) {
       await deps.outreach.update(row, { state: "failed", reason: "No draft could be written." });
       return "failed: no draft";
@@ -354,7 +356,7 @@ async function sourcingStep(deps: TickDeps, pilot: AutopilotRow): Promise<TickRe
   };
   if (!campaignReady(campaign)) return skip("Campaign missing, closed or its brief is not reviewed: no sourcing.");
   if (await deps.sourcing.activeJob(pilot)) return null;
-  const plan = autopilotSourcePlan(campaign, { webSearch: deps.sourcing.webSearchReady(state), limit: pilot.source_limit });
+  const plan = autopilotSourcePlan(campaign, { webSearch: await deps.sourcing.webSearchReady(state, pilot), limit: pilot.source_limit });
   if (!plan.length) return skip("No source available: add an Anthropic key for web search or a GitHub query to the strategy.");
   const started = await deps.sourcing.start(pilot, campaign, plan);
   if (!started.ok) return skip(started.reason);

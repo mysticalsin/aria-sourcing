@@ -3,7 +3,8 @@ import { z } from "zod";
 import { getServerSupabase } from "@/lib/supabase/server";
 import { supabaseEnabled, prodFailClosed, demoLoginEnabled, DEMO_COOKIE_NAME } from "@/lib/supabase/config";
 import { resolveVaultSecret } from "@/lib/ai/vault-secret";
-import { aiBudgetStatus, recordAiUsage, type AnthropicUsage } from "@/lib/ai/usage";
+import type { AnthropicUsage } from "@/lib/ai/usage";
+import { aiSpendGate, recordAiSpend, type AiActor } from "@/lib/ai/spend";
 import { AI_ACTIVITY_IDS } from "@/lib/ai/activities";
 import { resolveProviderEndpoint } from "@/lib/ai/endpoint";
 import { demoAuthConfigured, verifyDemoToken } from "@/lib/demo-auth";
@@ -239,6 +240,12 @@ export async function POST(req: NextRequest) {
     }
   }
   const canSourceInChat = !supabaseEnabled || can(callerRole as Role, "source");
+  // Who pays: the caller's monthly AI quota applies and the calls are billed to them.
+  let actor: AiActor | null = null;
+  if (supabaseEnabled && supabase && userId) {
+    const { data: workspaceId } = await supabase.rpc("current_workspace_id");
+    if (typeof workspaceId === "string" && workspaceId) actor = { userId, workspaceId };
+  }
   // Attaching third-party MCP servers is an admin-level capability (same permission
   // /api/mcp/test enforces before it will even test-connect an admin-entered URL) —
   // a viewer/member without manage_tools must not get the model calling arbitrary
@@ -292,7 +299,7 @@ export async function POST(req: NextRequest) {
     }
     // Spend cap: past it the caller gets ok:false and uses its deterministic fallback.
     if (slug === "anthropic") {
-      const budget = aiBudgetStatus();
+      const budget = await aiSpendGate(actor);
       if (!budget.ok) return NextResponse.json({ ok: false, reason: budget.reason });
     }
     // A well-formed campaign context enables the search_candidates tool, gated by the
@@ -335,7 +342,7 @@ export async function POST(req: NextRequest) {
         const toolModel = model ?? DEFAULT_MODEL[slug];
         const result =
           slug === "anthropic"
-            ? await runAnthropicWithTools({ model: toolModel, system, prompt, key, servers: resolvedServers, task, activity })
+            ? await runAnthropicWithTools({ model: toolModel, system, prompt, key, servers: resolvedServers, task, activity, actor })
             : await runOpenAiWithTools({ provider: slug, baseUrl, model: toolModel, system, prompt, key, servers: resolvedServers });
         if (result.ok && result.text) return NextResponse.json({ ok: true, text: result.text });
         // Tool loop failed or returned empty (e.g. a provider that rejects the tools
@@ -370,7 +377,7 @@ export async function POST(req: NextRequest) {
       }
       const json = await upstream.json().catch(() => null);
       const usage = (json as { usage?: AnthropicUsage } | null)?.usage;
-      if (slug === "anthropic" && usage) recordAiUsage({ task, activity, model: cloudModel, usage });
+      if (slug === "anthropic" && usage) await recordAiSpend({ task, activity, model: cloudModel, usage, actor });
       const stopProblem = cloudStopProblem(slug, json);
       if (stopProblem) {
         logUpstream("info", "Cloud provider response unusable", { provider, reason: stopProblem });
