@@ -23,6 +23,7 @@ export const testManifest = {
     {"id":"ai-usage-route","executable":"node","argv":["--experimental-test-module-mocks","--import","tsx","--test","tests/ai-usage-route.mts"]},
     {"id":"users-admin","executable":"node","argv":["--experimental-test-module-mocks","--import","tsx","--test","tests/users-admin.mts"]},
     {"id":"ai-user-quota","executable":"node","argv":["--import","tsx","--test","tests/ai-user-quota.mts"]},
+    {"id":"extension-download","executable":"node","argv":["--experimental-test-module-mocks","--import","tsx","--test","tests/extension-download.mts"]},
     {"id":"browser-support","executable":"node","argv":["--import","tsx","--test","tests/browser-support.mts"]},
     {"id":"public-fetch","executable":"tsx","argv":["tests/public-fetch.mts"]},
     {"id":"public-fetch-node-transport","executable":"tsx","argv":["tests/public-fetch-node-transport.mts"]},
@@ -212,6 +213,7 @@ export const testManifest = {
     "application": [
       "users-admin",
       "ai-user-quota",
+      "extension-download",
       "browser-support",
       "fleet",
       "humanizer",

@@ -36,6 +36,8 @@ COPY --from=builder --chown=node:node /app/.next/standalone ./
 COPY --from=builder --chown=node:node /app/.next/static ./.next/static
 COPY --from=builder --chown=node:node /app/public ./public
 COPY --from=builder --chown=node:node /app/build-metadata.json ./build-metadata.json
+# The Chrome extension the app hands out (GET /api/extension/download).
+COPY --from=builder --chown=node:node /app/extensions/linkedin-bridge ./extensions/linkedin-bridge
 COPY --chown=node:node scripts/container-runtime.mjs ./scripts/container-runtime.mjs
 COPY --chown=node:node scripts/agents-runner.mjs ./scripts/agents-runner.mjs
 RUN mkdir -p /app/config && chown node:node /app/config

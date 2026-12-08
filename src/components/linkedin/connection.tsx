@@ -7,6 +7,8 @@ import { cn } from "@/lib/utils";
 import { ago, useNow } from "./format";
 import type { AccountInfo, ExtensionStatus, Policy } from "./types";
 import type { LinkedInState } from "./linkedin-store";
+import { ExtensionInstall, ExtensionUpdate, useLatestExtensionVersion } from "@/components/extension/extension-install";
+import { extensionOutdated } from "@/lib/extension/version";
 
 type Transport = LinkedInState["transport"];
 
@@ -92,15 +94,7 @@ export function Onboarding({
       icon: Puzzle,
       title: "Install the ARIA extension in Chrome",
       done: extension.detected,
-      body: extension.detected ? (
-        `Detected in this browser (v${extension.status?.version}).`
-      ) : (
-        <>
-          <span className="font-mono">chrome://extensions</span> › Developer mode › <b>Load unpacked</b> ›{" "}
-          <span className="font-mono">extensions/linkedin-bridge</span>, then reload this page. Already installed? Click its reload arrow so it
-          can talk to this page.
-        </>
-      ),
+      body: <ExtensionInstall detected={extension.detected} version={extension.status?.version ?? null} />,
     },
     {
       icon: UserCheck,
@@ -146,7 +140,7 @@ export function Onboarding({
               <p className="flex items-center gap-2 font-semibold text-ink">
                 <step.icon className="h-4 w-4 text-muted" aria-hidden /> {step.title}
               </p>
-              <p className="mt-0.5 text-sm text-muted">{step.body}</p>
+              <div className="mt-0.5 text-sm text-muted">{step.body}</div>
               {i === 2 && (
                 <div className="mt-3 flex flex-wrap items-center gap-3">
                   <Button
@@ -198,6 +192,8 @@ export function ConnectionBar({
 }) {
   const now = useNow(1000);
   const [menu, setMenu] = React.useState(false);
+  const latestExtension = useLatestExtensionVersion();
+  const localOutdated = extension.detected && extensionOutdated(extension.status?.version, latestExtension);
   const state = liveState(account, extension.status);
   const needsReconnect = extension.detected && extension.status !== null && !extension.status.paired;
   const sentPct = policy.dailySendCap ? Math.min(100, (policy.sentLast24h / policy.dailySendCap) * 100) : 0;
@@ -268,13 +264,18 @@ export function ConnectionBar({
           </div>
         </div>
       </div>
-      {account && (account as AccountInfo & { extensionOutdated?: boolean }).extensionOutdated && (
+      {localOutdated ? (
+        <div className="mt-3 flex items-start gap-2 rounded-lg bg-warning-soft px-3 py-2 text-sm text-ink animate-fade-in">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <ExtensionUpdate installed={extension.status?.version ?? null} latest={latestExtension} />
+        </div>
+      ) : account && (account as AccountInfo & { extensionOutdated?: boolean }).extensionOutdated ? (
         <p className="mt-3 flex items-start gap-2 rounded-lg bg-warning-soft px-3 py-2 text-sm text-ink animate-fade-in">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           The ARIA extension in this browser ({account.extensionVersion}) is out of date: open chrome://extensions and click its reload
           arrow. Invitations and relationship checks need the new version.
         </p>
-      )}
+      ) : null}
       {(account?.lastError || state === "offline" || state === "no-session") && (
         <p
           className={cn(

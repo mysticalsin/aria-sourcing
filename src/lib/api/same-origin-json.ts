@@ -20,7 +20,7 @@ function firstForwarded(value: string | null): string | null {
  * x-forwarded-host/proto from it when no proxy did). A cross-site page cannot
  * set these headers without a CORS preflight this app never grants.
  */
-function addressedOrigin(request: RequestAuthorityInput): string | null {
+export function addressedOrigin(request: RequestAuthorityInput): string | null {
   try {
     const fallback = new URL(request.nextUrl.origin);
     const host = firstForwarded(request.headers.get("x-forwarded-host")) ??

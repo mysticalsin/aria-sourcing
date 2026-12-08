@@ -336,10 +336,14 @@ browser comes back.
    container reads it), then `docker compose up --build` (or
    `docker compose up -d --build` on a running stack: `supabase-bootstrap`
    applies migrations `0006`-`0008`).
-2. In Chrome: `chrome://extensions` -> Developer mode -> **Load unpacked** ->
-   pick `extensions/linkedin-bridge`. After pulling a new version, click the
-   extension's reload arrow there (and reload ARIA's tabs). ARIA warns when the
-   extension is older than it needs.
+2. In Chrome: ARIA -> **Settings › Integrations › LinkedIn** -> **Download
+   the extension** (a zip already set to this ARIA's address, see
+   `src/lib/extension/package.ts`), unzip it, then `chrome://extensions` ->
+   Developer mode -> **Load unpacked** -> the `aria-linkedin-extension`
+   folder. Developers can load `extensions/linkedin-bridge` itself (default
+   address `http://localhost:3000`, in `config.js`). After pulling a new
+   version, click the extension's reload arrow there (and reload ARIA's
+   tabs). ARIA warns when the extension is older than the one it hands out.
 3. Stay signed in to linkedin.com in the same Chrome profile.
 4. ARIA -> **Settings › Integrations › LinkedIn** -> **Connect in one click**.
 5. Open a sourced candidate with a LinkedIn URL: the LinkedIn section checks

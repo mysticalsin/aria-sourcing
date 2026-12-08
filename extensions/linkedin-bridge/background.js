@@ -10,12 +10,12 @@
 // Every request ARIA asks for is checked against allowlist.js first.
 
 import { LINKEDIN_ORIGIN, checkLinkedInRequest } from "./allowlist.js";
+import { DEFAULT_ARIA_URL } from "./config.js";
 import { parseCapturedQuery } from "./queries.js";
 import { cleanLines, isReadablePage, profileDrawn, profilePageUrl, readOpenProfilePage, scrollStep } from "./profile-page.js";
 
 const VERSION = chrome.runtime.getManifest().version;
 const ALARM = "aria-linkedin-poll";
-const DEFAULT_ARIA_URL = "http://localhost:3000";
 // At most 4 polls x 2 thread refreshes per cycle: a first sync of the inbox
 // spreads over a few minutes instead of a burst.
 const MAX_POLLS_PER_CYCLE = 4;

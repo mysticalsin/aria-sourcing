@@ -1,4 +1,5 @@
-const DEFAULT_ARIA_URL = "http://localhost:3000";
+import { DEFAULT_ARIA_URL } from "./config.js";
+
 const $ = (id) => document.getElementById(id);
 let previousUnread = null;
 

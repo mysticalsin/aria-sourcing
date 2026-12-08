@@ -65,5 +65,8 @@ tmp
 .localbin
 var
 docs
-# Browser extension sources (loaded unpacked in Chrome, not part of the app image).
-extensions
+# Browser extensions: only the ARIA LinkedIn extension goes in the image; the
+# app zips it for download, set to its own address (src/lib/extension/package.ts).
+extensions/*
+!extensions/linkedin-bridge
+extensions/linkedin-bridge/package.json
