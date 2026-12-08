@@ -28,6 +28,10 @@ export interface WorkspaceUser {
   id: string;
   email: string;
   name: string;
+  /** Set by the person on My account. */
+  jobTitle: string | null;
+  /** Their photo's version (null = no photo): see photoUrl in lib/account/model. */
+  photoVersion: string | null;
   role: Role;
   status: UserStatus;
   createdAt: string | null;

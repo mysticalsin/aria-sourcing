@@ -77,6 +77,9 @@ export interface CurrentUser {
   email: string;
   name: string;
   role: Role;
+  /** From the person's own profile row (My account). */
+  jobTitle: string | null;
+  photoVersion: string | null;
 }
 
 /** Resolve the signed-in user (browser). Returns null in demo mode / signed out. */
@@ -86,12 +89,25 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
   const { data } = await supabase.auth.getUser();
   const u = data.user;
   if (!u) return null;
+  const [{ data: role }, { data: profile }] = await Promise.all([
+    supabase.rpc("current_profile_role"),
+    // Own row only (RLS "own profile read"); before migration 0015 the extra columns fail and the names below apply.
+    supabase.from("profiles").select("full_name, job_title, photo_updated_at").eq("id", u.id).maybeSingle(),
+  ]);
+  const own = (profile ?? {}) as { full_name?: string | null; job_title?: string | null; photo_updated_at?: string | null };
   const name =
+    own.full_name ||
     (u.user_metadata?.full_name as string) ||
     (u.user_metadata?.name as string) ||
     (u.email ? u.email.split("@")[0] : "Operator");
-  const { data: role } = await supabase.rpc("current_profile_role");
-  return { id: u.id, email: u.email ?? "", name, role: profileRole(role) };
+  return {
+    id: u.id,
+    email: u.email ?? "",
+    name,
+    role: profileRole(role),
+    jobTitle: own.job_title || null,
+    photoVersion: own.photo_updated_at || null,
+  };
 }
 
 /**

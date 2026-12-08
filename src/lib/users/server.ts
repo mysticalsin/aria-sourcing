@@ -99,6 +99,8 @@ interface ProfileRow {
   full_name: string | null;
   role: string;
   created_at: string | null;
+  job_title?: string | null;
+  photo_updated_at?: string | null;
 }
 
 interface InvitationRow {
@@ -176,7 +178,7 @@ export async function listWorkspaceUsers(ctx: UsersAdminContext, period: Activit
   const monthStart = monthStartUtc(now);
   const since = period === "month" ? monthStart : "1970-01-01T00:00:00.000Z";
   const [profiles, quotas, invitations, periodActivity, monthActivity, accounts] = await Promise.all([
-    svc.from("profiles").select("id, email, full_name, role, created_at").eq("workspace_id", workspaceId).limit(500)
+    svc.from("profiles").select("id, email, full_name, role, created_at, job_title, photo_updated_at").eq("workspace_id", workspaceId).limit(500)
       .then((r) => must<ProfileRow[]>(r, "Users")),
     svc.from("user_ai_quotas").select("user_id, monthly_usd").eq("workspace_id", workspaceId)
       .then((r) => must<{ user_id: string; monthly_usd: number | string }[]>(r, "AI quotas")),
@@ -201,6 +203,8 @@ export async function listWorkspaceUsers(ctx: UsersAdminContext, period: Activit
       id: profile.id,
       email: profile.email ?? account?.email ?? "",
       name: displayName(profile, account),
+      jobTitle: profile.job_title || null,
+      photoVersion: profile.photo_updated_at || null,
       role: asRole(profile.role),
       status: userStatus({ lastSignInAt, invitationAccepted: mine.some((i) => i.accepted_at), pendingInvitationExpiresAt: pending?.expires_at ?? null, now }),
       createdAt: profile.created_at,

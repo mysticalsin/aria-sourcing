@@ -12,6 +12,7 @@ export interface FakeAuthUser {
   password?: string;
   last_sign_in_at: string | null;
   user_metadata: Record<string, unknown>;
+  app_metadata?: Record<string, unknown>;
 }
 
 export function fakeSupabase(options: { rpc?: Record<string, (args: Record<string, unknown>) => unknown> } = {}) {
@@ -111,13 +112,15 @@ export function fakeSupabase(options: { rpc?: Record<string, (args: Record<strin
           const user = users.get(id);
           return user ? { data: { user }, error: null } : { data: { user: null }, error: { status: 404, message: "User not found" } };
         },
-        updateUserById: async (id: string, patch: { password?: string }) => {
+        updateUserById: async (id: string, patch: { password?: string; user_metadata?: Record<string, unknown> }) => {
           const user = users.get(id);
           if (!user) return { data: { user: null }, error: { status: 404, message: "User not found" } };
           if (patch.password && /^password/i.test(patch.password)) {
             return { data: { user: null }, error: { status: 422, message: "Password is known to be weak" } };
           }
-          Object.assign(user, patch);
+          const { user_metadata, ...rest } = patch;
+          Object.assign(user, rest);
+          if (user_metadata) user.user_metadata = { ...user.user_metadata, ...user_metadata };
           return { data: { user }, error: null };
         },
         deleteUser: async (id: string) => {

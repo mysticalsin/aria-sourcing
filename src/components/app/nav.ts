@@ -159,6 +159,7 @@ export const MOBILE_NAV: NavItem[] = ["/", "/campaigns", "/candidates", "/outrea
  *  new-campaign flow. */
 export const SEARCH_PAGES: { href: string; label: string; description: string; permission?: Permission }[] = [
   { href: NEW_CAMPAIGN_HREF, label: "New campaign", description: "One role or several, from a brief or an email" },
+  { href: "/account", label: "My account", description: "Your name, job title, photo, password and AI quota" },
   ...NAV_ITEMS,
   ...SECTION_TABS.flat()
     .filter((tab) => !NAV_ITEMS.some((n) => n.href === tab.href))

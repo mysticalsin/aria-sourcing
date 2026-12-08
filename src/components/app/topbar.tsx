@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
-import { Bell, ChevronDown, RotateCcw, ShieldCheck, Check, LogOut, Menu, Plus, Sparkles, X, GraduationCap } from "lucide-react";
+import { Bell, ChevronDown, RotateCcw, ShieldCheck, Check, LogOut, Menu, Plus, Sparkles, X, GraduationCap, UserRound } from "lucide-react";
 import { useTutorial } from "@/components/tutorial/tutorial";
 import { cn } from "@/lib/utils";
 import { CommandSearch } from "./command-search";
@@ -23,6 +23,9 @@ import {
 import { useToast, useConfirm } from "@/components/ui";
 import { supabaseEnabled, demoLoginEnabled } from "@/lib/supabase/config";
 import { getCurrentUser, type CurrentUser } from "@/lib/supabase/workspace";
+import { UserAvatar } from "@/components/account/user-avatar";
+import { ACCOUNT_CHANGED_EVENT } from "@/lib/account/model";
+import { ROLE_LABEL } from "@/lib/rbac";
 import { beginAriaLiveRun } from "@/lib/demo/aria-live";
 import { AriaLiveHost } from "@/components/demo/aria-live-host";
 
@@ -141,7 +144,12 @@ export function TopBar() {
   const mobileNavPanelRef = React.useRef<HTMLElement>(null);
 
   React.useEffect(() => {
-    if (supabaseEnabled) getCurrentUser().then(setAuthUser);
+    if (!supabaseEnabled) return;
+    const refresh = () => void getCurrentUser().then(setAuthUser);
+    refresh();
+    // My account saved a name, title or photo: the menu follows at once.
+    window.addEventListener(ACCOUNT_CHANGED_EVENT, refresh);
+    return () => window.removeEventListener(ACCOUNT_CHANGED_EVENT, refresh);
   }, []);
 
   // Move focus to the first menuitem when the notification panel opens.
@@ -323,9 +331,20 @@ export function TopBar() {
             aria-haspopup="menu"
             className="flex items-center gap-2 rounded-full p-1 pr-2 hover:bg-ink/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-electric"
           >
-            <span className="flex h-9 w-9 items-center justify-center rounded-full gradient-purple text-sm font-bold text-white shadow-soft">
-              {displayInitials}
-            </span>
+            {authUser ? (
+              <UserAvatar
+                userId={authUser.id}
+                name={authUser.name}
+                email={authUser.email}
+                photoVersion={authUser.photoVersion}
+                size={36}
+                tone="gradient-purple text-white shadow-soft"
+              />
+            ) : (
+              <span className="flex h-9 w-9 items-center justify-center rounded-full gradient-purple text-sm font-bold text-white shadow-soft">
+                {displayInitials}
+              </span>
+            )}
             <ChevronDown className="hidden h-4 w-4 text-muted sm:block" />
           </button>
           {userOpen && (
@@ -341,9 +360,20 @@ export function TopBar() {
               >
                 <div className="border-b border-violet/10 px-4 py-3">
                   <p className="truncate text-sm font-bold text-ink">{displayName}</p>
+                  {authUser?.jobTitle && <p className="truncate text-xs font-semibold text-ink-soft">{authUser.jobTitle}</p>}
                   <p className="truncate text-xs text-muted">{authUser?.email ?? "Sourcing Operator"}</p>
                 </div>
                 <div className="p-2">
+                  {supabaseEnabled && (
+                    <Link
+                      href="/account"
+                      role="menuitem"
+                      onClick={() => setUserOpen(false)}
+                      className="flex items-center gap-2 rounded-2xl px-3 py-2.5 text-sm text-ink-soft hover:bg-ink/5"
+                    >
+                      <UserRound className="h-4 w-4" /> My account
+                    </Link>
+                  )}
                   <Link
                     href="/settings"
                     role="menuitem"
@@ -388,7 +418,15 @@ export function TopBar() {
                   )}
                 </div>
                 <div className="flex items-center gap-1.5 border-t border-violet/10 px-4 py-2.5 text-xs text-muted">
-                  <Check className="h-3.5 w-3.5 text-success" /> Synthetic data · dry-run
+                  {supabaseEnabled ? (
+                    <>
+                      <ShieldCheck className="h-3.5 w-3.5 text-success" /> {authUser ? ROLE_LABEL[authUser.role] : "Signed in"}
+                    </>
+                  ) : (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-success" /> Synthetic data · dry-run
+                    </>
+                  )}
                 </div>
               </div>
             </>

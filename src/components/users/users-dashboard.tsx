@@ -32,6 +32,7 @@ import {
   useToast,
 } from "@/components/ui";
 import { formatUsd } from "@/components/costs/cost-dashboard";
+import { UserAvatar } from "@/components/account/user-avatar";
 import { useRole } from "@/lib/store";
 import { can, ROLE_DESCRIPTION, ROLE_LABEL } from "@/lib/rbac";
 import { supabaseEnabled } from "@/lib/supabase/config";
@@ -41,7 +42,6 @@ import {
   DEFAULT_DIRECTION,
   expiresIn,
   filterCounts,
-  initials,
   invitationLink,
   isSoleAdmin,
   parseQuotaInput,
@@ -474,15 +474,14 @@ const AVATAR_TONES = [
 function Avatar({ user }: { user: WorkspaceUser }) {
   const tone = AVATAR_TONES[[...user.id].reduce((sum, c) => sum + c.charCodeAt(0), 0) % AVATAR_TONES.length];
   return (
-    <span
-      aria-hidden
-      className={cn(
-        "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold",
-        user.status === "active" ? tone : "border border-dashed border-line bg-surface text-muted",
-      )}
-    >
-      {initials(user.name, user.email)}
-    </span>
+    <UserAvatar
+      userId={user.id}
+      name={user.name}
+      email={user.email}
+      photoVersion={user.photoVersion}
+      size={36}
+      tone={user.status === "active" ? tone : "border border-dashed border-line bg-surface text-muted"}
+    />
   );
 }
 
@@ -495,6 +494,7 @@ function Identity({ user, now }: { user: WorkspaceUser; now: Date }) {
           <span className="truncate">{user.name}</span>
           {user.isSelf && <Badge tone="electric" size="sm">You</Badge>}
         </p>
+        {user.jobTitle && <p className="truncate text-xs font-semibold text-ink-soft">{user.jobTitle}</p>}
         <p className="truncate text-xs text-muted">{user.email}</p>
         {user.status === "invited" && (
           <p className="mt-0.5 text-[0.6875rem] font-semibold text-[hsl(32_90%_34%)]" title={`Link valid until ${dateLabel(user.invitationExpiresAt)}`}>

@@ -235,7 +235,7 @@ test("model rules: status, quota input, password, link fragment", () => {
 test("the Team table: search, filter, sort and wording", () => {
   const now = new Date("2026-12-08T12:00:00Z");
   const user = (name: string, extra: Partial<import("../src/lib/users/model").WorkspaceUser> = {}) => ({
-    id: crypto.randomUUID(), email: `${name.toLowerCase().replace(/\s+/g, ".")}@corp.test`, name, role: "member" as const,
+    id: crypto.randomUUID(), email: `${name.toLowerCase().replace(/\s+/g, ".")}@corp.test`, name, jobTitle: null, photoVersion: null, role: "member" as const,
     status: "active" as const, createdAt: null, lastSignInAt: null, invitationExpiresAt: null, quotaUsd: null, monthAiUsd: 0,
     activity: { ...model.EMPTY_ACTIVITY }, linkedinPaired: false, isSelf: false, ...extra,
   });

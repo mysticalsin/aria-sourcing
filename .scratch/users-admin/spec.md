@@ -74,6 +74,23 @@ Owner ask (2026-12-08, shift 478, in French, paraphrased):
   ($5 / $10 / $25 / $50 / No limit, one click), cards on a phone, an
   "Add your first teammate" prompt when the admin is alone.
 
+## My account (owner, same day: job title, photo, "other useful things")
+
+- /account (user menu > My account; command search): name, job title
+  (`profiles.job_title`, 80 chars), photo, email read-only; this month's AI
+  against my quota and my activity; role, workspace, member since; LinkedIn
+  extension state; change password (current one checked through GoTrue,
+  5 tries per 15 min per account, other devices signed out after);
+  "Sign out everywhere". Microsoft-only accounts get no password form.
+- Photo: the browser crops the centred square and resizes it to 256 px
+  JPEG; the server keeps it in `user_photos` (bytea, 300 kB max, type read
+  from the bytes: JPEG / PNG / WebP only) and stamps
+  `profiles.photo_updated_at`, the version in
+  `/api/account/photo/<user>?v=<version>` (same workspace only, else 404;
+  nosniff, sandbox CSP, cached privately while the version holds).
+- The photo and job title show in the user menu and on the Users page.
+  Migration 0015 (0014 is the autopilot work of shift 479).
+
 ## Out of scope (next)
 
 - Sending the invitation by email (SMTP / Microsoft Graph).
