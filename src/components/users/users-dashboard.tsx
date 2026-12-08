@@ -2,12 +2,17 @@
 
 import * as React from "react";
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   Check,
   Copy,
   Link2,
   Lock,
   Pencil,
+  Plug,
   RefreshCw,
+  Search,
   Trash2,
   UserPlus,
   Users,
@@ -23,12 +28,6 @@ import {
   Modal,
   Progress,
   Select,
-  Table,
-  TBody,
-  TD,
-  TH,
-  THead,
-  TR,
   useConfirm,
   useToast,
 } from "@/components/ui";
@@ -39,9 +38,20 @@ import { supabaseEnabled } from "@/lib/supabase/config";
 import { ROLES, type Role } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
+  DEFAULT_DIRECTION,
+  expiresIn,
+  filterCounts,
+  initials,
   invitationLink,
+  isSoleAdmin,
   parseQuotaInput,
+  quotaMeter,
+  relativeTime,
+  visibleUsers,
   type ActivityPeriod,
+  type SortDirection,
+  type UserFilter,
+  type UserSortKey,
   type UsersReport,
   type WorkspaceUser,
 } from "@/lib/users/model";
@@ -59,8 +69,11 @@ async function call<T = Record<string, unknown>>(body: Record<string, unknown>):
   return data;
 }
 
+type LinkTarget = { user: Pick<WorkspaceUser, "name" | "email">; token: string; expiresAt: string };
+
 const ROLE_OPTIONS = ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }));
 const count = (value: number) => Math.round(value).toLocaleString("en-US");
+const plural = (n: number, word: string) => `${count(n)} ${word}${Math.round(n) === 1 ? "" : "s"}`;
 
 function dateLabel(iso: string | null): string {
   if (!iso) return "Never";
@@ -80,7 +93,7 @@ export function UsersDashboard() {
   const [error, setError] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [creating, setCreating] = React.useState(false);
-  const [link, setLink] = React.useState<{ user: Pick<WorkspaceUser, "name" | "email">; token: string; expiresAt: string } | null>(null);
+  const [link, setLink] = React.useState<LinkTarget | null>(null);
 
   const load = React.useCallback(async (which: ActivityPeriod) => {
     setLoading(true);
@@ -121,37 +134,20 @@ export function UsersDashboard() {
   }
 
   const reload = () => void load(period);
-  const toolbar = (
-    <div className="flex flex-wrap items-center gap-2">
-      <div className="inline-flex rounded-xl border border-line bg-surface p-0.5" role="group" aria-label="Period">
-        {(["month", "all"] as const).map((p) => (
-          <button
-            key={p}
-            type="button"
-            aria-pressed={period === p}
-            onClick={() => setPeriod(p)}
-            className={cn(
-              "rounded-lg px-3 py-1.5 text-xs font-semibold transition",
-              period === p ? "bg-electric-soft text-electric" : "text-muted hover:text-ink",
-            )}
-          >
-            {p === "month" ? "This month" : "All time"}
-          </button>
-        ))}
-      </div>
-      <Button variant="outline" size="sm" loading={loading} leftIcon={<RefreshCw className="h-3.5 w-3.5" aria-hidden />} onClick={reload}>
-        Refresh
-      </Button>
-      <Button variant="gradient" size="sm" leftIcon={<UserPlus className="h-4 w-4" aria-hidden />} onClick={() => setCreating(true)}>
-        Add a user
-      </Button>
-    </div>
-  );
 
   return (
     <div className="space-y-5">
-      {error ? (
-        <EmptyState icon={<Users className="h-6 w-6" aria-hidden />} title="Users are not available" description={error} action={toolbar} />
+      {error && !report ? (
+        <EmptyState
+          icon={<Users className="h-6 w-6" aria-hidden />}
+          title="Users are not available"
+          description={error}
+          action={
+            <Button variant="outline" size="sm" loading={loading} leftIcon={<RefreshCw className="h-3.5 w-3.5" aria-hidden />} onClick={reload}>
+              Try again
+            </Button>
+          }
+        />
       ) : !report ? (
         <div className="space-y-4" aria-busy="true">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -164,23 +160,16 @@ export function UsersDashboard() {
       ) : (
         <>
           <Totals report={report} />
-          <Card className="overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
-              <div>
-                <h2 className="text-base font-bold text-ink">Team</h2>
-                <p className="text-xs text-muted">
-                  Activity {period === "month" ? "since the 1st of this month (UTC)" : "since tracking began"}. AI quota: per user and per
-                  month; a change applies to the next AI call.
-                </p>
-              </div>
-              {toolbar}
-            </div>
-            <UsersTable
-              report={report}
-              onChanged={reload}
-              onLink={(user, token, expiresAt) => setLink({ user, token, expiresAt })}
-            />
-          </Card>
+          <TeamCard
+            report={report}
+            period={period}
+            loading={loading}
+            error={error}
+            onPeriod={setPeriod}
+            onReload={reload}
+            onAdd={() => setCreating(true)}
+            onLink={setLink}
+          />
         </>
       )}
 
@@ -188,9 +177,9 @@ export function UsersDashboard() {
         open={creating}
         allowedDomain={report?.allowedDomain ?? null}
         onClose={() => setCreating(false)}
-        onCreated={(user, token, expiresAt) => {
+        onCreated={(target) => {
           setCreating(false);
-          setLink({ user, token, expiresAt });
+          setLink(target);
           reload();
         }}
       />
@@ -202,21 +191,20 @@ export function UsersDashboard() {
 /* ---- Totals ----------------------------------------------------------------- */
 
 function Totals({ report }: { report: UsersReport }) {
-  const active = report.users.filter((u) => u.status === "active").length;
-  const waiting = report.users.length - active;
+  const counts = filterCounts(report.users);
   const sum = (pick: (u: WorkspaceUser) => number) => report.users.reduce((total, u) => total + pick(u), 0);
   const tiles = [
-    { label: "Users", value: count(report.users.length), hint: waiting ? `${active} active · ${waiting} invited` : `${active} active` },
-    { label: "AI spend", value: formatUsd(sum((u) => u.activity.aiUsd)), hint: `${count(sum((u) => u.activity.aiCalls))} calls` },
+    { label: "Users", value: count(counts.all), hint: counts.invited ? `${counts.active} active · ${counts.invited} not signed in yet` : `${counts.active} active` },
+    { label: "AI spend", value: formatUsd(sum((u) => u.activity.aiUsd)), hint: plural(sum((u) => u.activity.aiCalls), "call") },
     {
       label: "Candidates sourced",
       value: count(sum((u) => u.activity.candidatesAdded)),
-      hint: `${count(sum((u) => u.activity.sourcingRuns))} runs · ${count(sum((u) => u.activity.profilesRead))} profiles read`,
+      hint: `${plural(sum((u) => u.activity.sourcingRuns), "run")} · ${plural(sum((u) => u.activity.profilesRead), "profile")} read`,
     },
     {
       label: "LinkedIn outreach",
       value: count(sum((u) => u.activity.invitationsSent + u.activity.messagesSent)),
-      hint: `${count(sum((u) => u.activity.invitationsSent))} invitations · ${count(sum((u) => u.activity.messagesSent))} messages`,
+      hint: `${plural(sum((u) => u.activity.invitationsSent), "invitation")} · ${plural(sum((u) => u.activity.messagesSent), "message")}`,
     },
   ];
   return (
@@ -232,67 +220,331 @@ function Totals({ report }: { report: UsersReport }) {
   );
 }
 
-/* ---- Table ------------------------------------------------------------------ */
+/* ---- Team card: toolbar, table (desktop), cards (phone) ---------------------- */
 
-function UsersTable({
-  report,
-  onChanged,
-  onLink,
+const FILTERS: { id: UserFilter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "active", label: "Active" },
+  { id: "invited", label: "Not signed in yet" },
+];
+
+function Segmented<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
 }: {
-  report: UsersReport;
-  onChanged: () => void;
-  onLink: (user: Pick<WorkspaceUser, "name" | "email">, token: string, expiresAt: string) => void;
+  label: string;
+  value: T;
+  options: { id: T; label: React.ReactNode }[];
+  onChange: (value: T) => void;
 }) {
   return (
-    <Table caption="Users of this workspace, their role, AI quota and activity">
-      <THead>
-        <TR>
-          <TH className="pl-5">User</TH>
-          <TH>Role</TH>
-          <TH>AI this month / quota</TH>
-          <TH className="text-right">Sourced</TH>
-          <TH className="text-right">LinkedIn</TH>
-          <TH>Last sign-in</TH>
-          <TH className="pr-5">
-            <span className="sr-only">Actions</span>
-          </TH>
-        </TR>
-      </THead>
-      <TBody>
-        {report.users.map((user) => (
-          <UserRow key={user.id} user={user} onChanged={onChanged} onLink={onLink} />
-        ))}
-      </TBody>
-    </Table>
+    <div className="inline-flex rounded-xl border border-line bg-surface p-0.5" role="group" aria-label={label}>
+      {options.map((option) => (
+        <button
+          key={option.id}
+          type="button"
+          aria-pressed={value === option.id}
+          onClick={() => onChange(option.id)}
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-electric",
+            value === option.id ? "bg-electric-soft text-electric" : "text-muted hover:text-ink",
+          )}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
   );
 }
 
-function StatusBadge({ user }: { user: WorkspaceUser }) {
-  if (user.status === "invited") {
-    return (
-      <Badge tone="warning" size="sm">
-        Invited · link valid until {dateLabel(user.invitationExpiresAt)}
-      </Badge>
-    );
-  }
-  if (user.status === "expired") return <Badge tone="danger" size="sm">Never signed in · link expired</Badge>;
-  return null;
-}
-
-function UserRow({
-  user,
-  onChanged,
+function TeamCard({
+  report,
+  period,
+  loading,
+  error,
+  onPeriod,
+  onReload,
+  onAdd,
   onLink,
 }: {
-  user: WorkspaceUser;
-  onChanged: () => void;
-  onLink: (user: Pick<WorkspaceUser, "name" | "email">, token: string, expiresAt: string) => void;
+  report: UsersReport;
+  period: ActivityPeriod;
+  loading: boolean;
+  error: string | null;
+  onPeriod: (period: ActivityPeriod) => void;
+  onReload: () => void;
+  onAdd: () => void;
+  onLink: (target: LinkTarget) => void;
 }) {
+  const [query, setQuery] = React.useState("");
+  const [filter, setFilter] = React.useState<UserFilter>("all");
+  const [sort, setSort] = React.useState<{ key: UserSortKey; direction: SortDirection }>({ key: "name", direction: "asc" });
+  // "3 h ago" is counted from the last load, not re-rendered every second.
+  const now = React.useMemo(() => (report ? new Date() : new Date(0)), [report]);
+  const counts = filterCounts(report.users);
+  const rows = visibleUsers(report.users, { query, filter, sort: sort.key, direction: sort.direction });
+  const narrowed = query.trim() !== "" || filter !== "all";
+  const onlyMe = report.users.length === 1 && report.users[0].isSelf;
+
+  const sortBy = (key: UserSortKey) =>
+    setSort((current) =>
+      current.key === key
+        ? { key, direction: current.direction === "asc" ? "desc" : "asc" }
+        : { key, direction: DEFAULT_DIRECTION[key] },
+    );
+  const clear = () => {
+    setQuery("");
+    setFilter("all");
+  };
+  const rowProps = { users: report.users, now, onChanged: onReload, onLink };
+
+  return (
+    <Card className="overflow-hidden">
+      <div className="flex flex-wrap items-start justify-between gap-3 px-5 pb-3 pt-4">
+        <div className="min-w-0">
+          <h2 className="text-base font-bold text-ink">Team</h2>
+          <p className="text-xs text-muted">
+            Activity {period === "month" ? "since the 1st of this month (UTC)" : "since tracking began"}. The AI quota is monthly; a change
+            applies to the person&apos;s next AI call.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Segmented
+            label="Period"
+            value={period}
+            onChange={onPeriod}
+            options={[
+              { id: "month", label: "This month" },
+              { id: "all", label: "All time" },
+            ]}
+          />
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label="Refresh"
+            title="Refresh"
+            loading={loading}
+            onClick={onReload}
+            leftIcon={<RefreshCw className="h-4 w-4" aria-hidden />}
+          />
+          <Button variant="gradient" size="sm" leftIcon={<UserPlus className="h-4 w-4" aria-hidden />} onClick={onAdd}>
+            Add a user
+          </Button>
+        </div>
+      </div>
+
+      {!onlyMe && (
+        <div className="flex flex-wrap items-center gap-2 border-y border-line bg-ink/[0.015] px-5 py-2.5">
+          <div className="relative w-full sm:w-64">
+            {/* z-10: the field's backdrop blur paints it above an earlier positioned sibling. */}
+            <Search className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
+            <Input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search a name or an email"
+              aria-label="Search users"
+              className="h-9 rounded-xl pl-9 text-sm"
+            />
+          </div>
+          <Segmented
+            label="Show"
+            value={filter}
+            onChange={setFilter}
+            options={FILTERS.map((f) => ({
+              id: f.id,
+              label: (
+                <>
+                  {f.label}
+                  <span className="rounded-full bg-ink/[0.06] px-1.5 text-[0.625rem] tabular-nums text-ink-soft">{counts[f.id]}</span>
+                </>
+              ),
+            }))}
+          />
+          {error && <span className="text-xs text-danger" role="alert">{error}</span>}
+        </div>
+      )}
+
+      {rows.length === 0 ? (
+        <div className="px-5 py-10 text-center text-sm text-muted">
+          No user matches{query.trim() ? ` “${query.trim()}”` : " this filter"}.{" "}
+          <button type="button" onClick={clear} className="font-semibold text-electric underline-offset-2 hover:underline">
+            Show everyone
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="hidden overflow-x-auto md:block">
+            <table className="w-full min-w-[960px] border-collapse text-sm">
+              <caption className="sr-only">Users of this workspace: role, AI quota and activity</caption>
+              <thead>
+                <tr className="border-b border-line">
+                  <SortHeader label="User" column="name" sort={sort} onSort={sortBy} className="pl-5" />
+                  <th scope="col" className={TH_CLASS}>Role</th>
+                  <SortHeader label="AI this month" column="ai" sort={sort} onSort={sortBy} />
+                  <SortHeader label="Sourced" column="sourced" sort={sort} onSort={sortBy} align="right" />
+                  <SortHeader label="LinkedIn" column="outreach" sort={sort} onSort={sortBy} align="right" />
+                  <SortHeader label="Last sign-in" column="lastSignIn" sort={sort} onSort={sortBy} />
+                  <th scope="col" className={cn(TH_CLASS, "pr-5")}>
+                    <span className="sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((user) => (
+                  <UserRow key={user.id} user={user} {...rowProps} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <ul className="divide-y divide-line md:hidden">
+            {rows.map((user) => (
+              <UserCard key={user.id} user={user} {...rowProps} />
+            ))}
+          </ul>
+        </>
+      )}
+
+      {onlyMe && !narrowed && (
+        <div className="m-5 mt-2 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-violet/25 bg-violet/[0.03] px-5 py-4">
+          <div>
+            <p className="font-semibold text-ink">Add your first teammate</p>
+            <p className="text-sm text-muted">They get a link to choose their password; you set their role and AI quota.</p>
+          </div>
+          <Button variant="outline" size="sm" leftIcon={<UserPlus className="h-4 w-4" aria-hidden />} onClick={onAdd}>
+            Add a user
+          </Button>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+const TH_CLASS = "px-3 py-3 text-left text-[0.6875rem] font-bold uppercase tracking-wider text-muted";
+
+function SortHeader({
+  label,
+  column,
+  sort,
+  onSort,
+  align = "left",
+  className,
+}: {
+  label: string;
+  column: UserSortKey;
+  sort: { key: UserSortKey; direction: SortDirection };
+  onSort: (key: UserSortKey) => void;
+  align?: "left" | "right";
+  className?: string;
+}) {
+  const active = sort.key === column;
+  const Icon = !active ? ArrowUpDown : sort.direction === "asc" ? ArrowUp : ArrowDown;
+  return (
+    <th
+      scope="col"
+      aria-sort={active ? (sort.direction === "asc" ? "ascending" : "descending") : "none"}
+      className={cn(TH_CLASS, align === "right" && "text-right", className)}
+    >
+      <button
+        type="button"
+        onClick={() => onSort(column)}
+        className={cn(
+          "inline-flex items-center gap-1 rounded-md uppercase tracking-wider transition hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-electric",
+          active && "text-ink",
+        )}
+      >
+        {label}
+        <Icon className={cn("h-3 w-3", !active && "opacity-40")} aria-hidden />
+      </button>
+    </th>
+  );
+}
+
+/* ---- One user ----------------------------------------------------------------- */
+
+const AVATAR_TONES = [
+  "bg-violet-soft text-violet",
+  "bg-electric-soft text-electric",
+  "bg-aqua-soft text-[hsl(186_80%_26%)]",
+  "bg-tangerine-soft text-[hsl(20_85%_38%)]",
+];
+
+function Avatar({ user }: { user: WorkspaceUser }) {
+  const tone = AVATAR_TONES[[...user.id].reduce((sum, c) => sum + c.charCodeAt(0), 0) % AVATAR_TONES.length];
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold",
+        user.status === "active" ? tone : "border border-dashed border-line bg-surface text-muted",
+      )}
+    >
+      {initials(user.name, user.email)}
+    </span>
+  );
+}
+
+function Identity({ user, now }: { user: WorkspaceUser; now: Date }) {
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      <Avatar user={user} />
+      <div className="min-w-0">
+        <p className="flex flex-wrap items-center gap-1.5 font-semibold text-ink">
+          <span className="truncate">{user.name}</span>
+          {user.isSelf && <Badge tone="electric" size="sm">You</Badge>}
+        </p>
+        <p className="truncate text-xs text-muted">{user.email}</p>
+        {user.status === "invited" && (
+          <p className="mt-0.5 text-[0.6875rem] font-semibold text-[hsl(32_90%_34%)]" title={`Link valid until ${dateLabel(user.invitationExpiresAt)}`}>
+            Invited · link {expiresIn(user.invitationExpiresAt, now)}
+          </p>
+        )}
+        {user.status === "expired" && <p className="mt-0.5 text-[0.6875rem] font-semibold text-danger">Never signed in · link expired</p>}
+      </div>
+    </div>
+  );
+}
+
+/** A figure with what it is made of; zeros fade so the real activity stands out. */
+function Figure({ value, detail, align = "right" }: { value: number; detail: React.ReactNode; align?: "left" | "right" }) {
+  return (
+    <div className={cn("tabular-nums", align === "right" && "text-right")}>
+      <p className={cn("text-base font-semibold", value > 0 ? "text-ink" : "text-muted/60")}>{count(value)}</p>
+      <p className="whitespace-nowrap text-[0.6875rem] text-muted">{detail}</p>
+    </div>
+  );
+}
+
+function ExtensionState({ user }: { user: WorkspaceUser }) {
+  if (user.status !== "active") return null;
+  return (
+    <span
+      className={cn("inline-flex items-center gap-1 text-[0.6875rem]", user.linkedinPaired ? "text-success" : "text-muted")}
+      title={user.linkedinPaired ? "Their ARIA extension is paired with their LinkedIn." : "They have not connected the ARIA extension yet."}
+    >
+      <Plug className="h-3 w-3" aria-hidden />
+      {user.linkedinPaired ? "Extension connected" : "No extension"}
+    </span>
+  );
+}
+
+interface RowProps {
+  user: WorkspaceUser;
+  users: WorkspaceUser[];
+  now: Date;
+  onChanged: () => void;
+  onLink: (target: LinkTarget) => void;
+}
+
+function RoleSelect({ user, users, onChanged }: Pick<RowProps, "user" | "users" | "onChanged">) {
   const { toast } = useToast();
   const confirm = useConfirm();
-  const [busy, setBusy] = React.useState<"role" | "link" | "cancel" | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const sole = isSoleAdmin(users, user);
 
-  async function changeRole(next: Role) {
+  async function change(next: Role) {
     if (next === user.role) return;
     if (user.isSelf && user.role === "admin") {
       const ok = await confirm({
@@ -302,8 +554,15 @@ function UserRow({
         danger: true,
       });
       if (!ok) return;
+    } else if (next === "admin") {
+      const ok = await confirm({
+        title: `Make ${user.name} an admin?`,
+        description: "Admins manage users, AI quotas, API keys and every setting of this workspace.",
+        confirmLabel: "Make admin",
+      });
+      if (!ok) return;
     }
-    setBusy("role");
+    setBusy(true);
     try {
       await call({ action: "role", userId: user.id, role: next });
       toast({ title: `${user.name} is now ${ROLE_LABEL[next]}.`, description: ROLE_DESCRIPTION[next], variant: "success" });
@@ -312,15 +571,36 @@ function UserRow({
     } catch (err) {
       toast({ title: "Role not changed", description: err instanceof Error ? err.message : undefined, variant: "error" });
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   }
+
+  return (
+    <div className="w-32" title={sole ? "The only admin: make someone else admin first." : undefined}>
+      <Select
+        aria-label={`Role of ${user.name}`}
+        value={user.role}
+        disabled={busy || sole}
+        options={ROLE_OPTIONS}
+        onChange={(e) => void change(e.target.value as Role)}
+        className="h-9 rounded-xl pl-3 text-sm"
+      />
+      {sole && <p className="mt-1 text-[0.625rem] text-muted">Only admin</p>}
+    </div>
+  );
+}
+
+function InvitationActions({ user, onChanged, onLink }: Pick<RowProps, "user" | "onChanged" | "onLink">) {
+  const { toast } = useToast();
+  const confirm = useConfirm();
+  const [busy, setBusy] = React.useState<"link" | "cancel" | null>(null);
+  if (user.status === "active") return null;
 
   async function newLink() {
     setBusy("link");
     try {
       const made = await call<{ token: string; expiresAt: string }>({ action: "invite", userId: user.id });
-      onLink(user, made.token, made.expiresAt);
+      onLink({ user, token: made.token, expiresAt: made.expiresAt });
       onChanged();
     } catch (err) {
       toast({ title: "No new link", description: err instanceof Error ? err.message : undefined, variant: "error" });
@@ -348,99 +628,123 @@ function UserRow({
     }
   }
 
-  const a = user.activity;
   return (
-    <TR>
-      <TD className="pl-5">
-        <div className="min-w-[200px]">
-          <p className="flex flex-wrap items-center gap-1.5 font-semibold text-ink">
-            {user.name}
-            {user.isSelf && <Badge tone="electric" size="sm">You</Badge>}
-          </p>
-          <p className="text-xs text-muted">{user.email}</p>
-          <div className="mt-1 flex flex-wrap gap-1">
-            <StatusBadge user={user} />
-            {user.status === "active" && (
-              <Badge tone={user.linkedinPaired ? "success" : "neutral"} size="sm">
-                {user.linkedinPaired ? "Extension connected" : "Extension not connected"}
-              </Badge>
-            )}
-          </div>
+    <div className="flex items-center justify-end gap-1">
+      <Button
+        variant="outline"
+        size="sm"
+        loading={busy === "link"}
+        disabled={busy !== null}
+        leftIcon={<Link2 className="h-3.5 w-3.5" aria-hidden />}
+        onClick={() => void newLink()}
+        title="Make a new invitation link (the old one stops working)"
+      >
+        New link
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={`Cancel ${user.name}'s invitation`}
+        title="Cancel the invitation"
+        loading={busy === "cancel"}
+        disabled={busy !== null || user.isSelf}
+        onClick={() => void cancel()}
+        className="text-muted hover:text-danger"
+        leftIcon={<Trash2 className="h-4 w-4" aria-hidden />}
+      />
+    </div>
+  );
+}
+
+function sourcedDetail(user: WorkspaceUser) {
+  const a = user.activity;
+  return `${plural(a.sourcingRuns, "run")} · ${count(a.profilesRead)} read`;
+}
+
+function outreachDetail(user: WorkspaceUser) {
+  const a = user.activity;
+  return `${count(a.invitationsSent)} inv. · ${count(a.messagesSent)} msg.`;
+}
+
+function UserRow(props: RowProps) {
+  const { user, now } = props;
+  return (
+    <tr className="border-b border-line/70 transition-colors last:border-0 hover:bg-ink/[0.015]">
+      <td className="py-3 pl-5 pr-3 align-middle">
+        <div className="max-w-[300px]">
+          <Identity user={user} now={now} />
         </div>
-      </TD>
-      <TD>
-        <div className="w-32">
-          <Select
-            aria-label={`Role of ${user.name}`}
-            value={user.role}
-            disabled={busy !== null}
-            options={ROLE_OPTIONS}
-            onChange={(e) => void changeRole(e.target.value as Role)}
-            className="h-9 text-sm"
-          />
+      </td>
+      <td className="px-3 py-3 align-middle">
+        <RoleSelect user={user} users={props.users} onChanged={props.onChanged} />
+      </td>
+      <td className="px-3 py-3 align-middle">
+        <QuotaCell user={user} onChanged={props.onChanged} />
+      </td>
+      <td className="px-3 py-3 align-middle">
+        <Figure value={user.activity.candidatesAdded} detail={sourcedDetail(user)} />
+      </td>
+      <td className="px-3 py-3 align-middle">
+        <Figure value={user.activity.invitationsSent + user.activity.messagesSent} detail={outreachDetail(user)} />
+        <div className="mt-0.5 text-right">
+          <ExtensionState user={user} />
         </div>
-      </TD>
-      <TD>
-        <QuotaCell user={user} onChanged={onChanged} />
-      </TD>
-      <TD className="text-right tabular-nums">
-        <p className="font-semibold text-ink">{count(a.candidatesAdded)}</p>
-        <p className="whitespace-nowrap text-xs text-muted">
-          {count(a.sourcingRuns)} run{a.sourcingRuns === 1 ? "" : "s"} · {count(a.profilesRead)} read
-        </p>
-      </TD>
-      <TD className="text-right tabular-nums">
-        <p className="font-semibold text-ink">{count(a.invitationsSent + a.messagesSent)}</p>
-        <p className="whitespace-nowrap text-xs text-muted">
-          {count(a.invitationsSent)} inv. · {count(a.messagesSent)} msg.
-        </p>
-      </TD>
-      <TD className="whitespace-nowrap text-xs text-muted">{dateLabel(user.lastSignInAt)}</TD>
-      <TD className="pr-5">
-        {user.status !== "active" && (
-          <div className="flex justify-end gap-1">
-            <Button
-              variant="outline"
-              size="sm"
-              loading={busy === "link"}
-              disabled={busy !== null}
-              leftIcon={<Link2 className="h-3.5 w-3.5" aria-hidden />}
-              onClick={() => void newLink()}
-            >
-              New link
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={`Cancel ${user.name}'s invitation`}
-              title="Cancel the invitation"
-              loading={busy === "cancel"}
-              disabled={busy !== null || user.isSelf}
-              onClick={() => void cancel()}
-            >
-              <Trash2 className="h-4 w-4" aria-hidden />
-            </Button>
-          </div>
-        )}
-      </TD>
-    </TR>
+      </td>
+      <td className="whitespace-nowrap px-3 py-3 align-middle text-xs text-ink-soft" title={user.lastSignInAt ? dateLabel(user.lastSignInAt) : undefined}>
+        {relativeTime(user.lastSignInAt, now)}
+      </td>
+      <td className="py-3 pl-3 pr-5 align-middle">
+        <InvitationActions user={user} onChanged={props.onChanged} onLink={props.onLink} />
+      </td>
+    </tr>
+  );
+}
+
+/** The same row as a card on a phone. */
+function UserCard(props: RowProps) {
+  const { user, now } = props;
+  return (
+    <li className="space-y-3 px-5 py-4">
+      <div className="flex items-start justify-between gap-3">
+        <Identity user={user} now={now} />
+        <RoleSelect user={user} users={props.users} onChanged={props.onChanged} />
+      </div>
+      <QuotaCell user={user} onChanged={props.onChanged} className="w-full" />
+      <div className="grid grid-cols-3 gap-3">
+        <div>
+          <p className="eyebrow">Sourced</p>
+          <Figure value={user.activity.candidatesAdded} detail={sourcedDetail(user)} align="left" />
+        </div>
+        <div>
+          <p className="eyebrow">LinkedIn</p>
+          <Figure value={user.activity.invitationsSent + user.activity.messagesSent} detail={outreachDetail(user)} align="left" />
+        </div>
+        <div>
+          <p className="eyebrow">Signed in</p>
+          <p className="text-sm text-ink-soft">{relativeTime(user.lastSignInAt, now)}</p>
+        </div>
+      </div>
+      <div className="flex items-center justify-between gap-2">
+        <ExtensionState user={user} />
+        <InvitationActions user={user} onChanged={props.onChanged} onLink={props.onLink} />
+      </div>
+    </li>
   );
 }
 
 /* ---- Quota ------------------------------------------------------------------ */
 
-function QuotaCell({ user, onChanged }: { user: WorkspaceUser; onChanged: () => void }) {
+const QUOTA_PRESETS = [5, 10, 25, 50];
+
+function QuotaCell({ user, onChanged, className }: { user: WorkspaceUser; onChanged: () => void; className?: string }) {
   const { toast } = useToast();
   const [editing, setEditing] = React.useState(false);
   const [draft, setDraft] = React.useState("");
   const [problem, setProblem] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
   const inputId = React.useId();
-
-  const spent = user.monthAiUsd;
+  const meter = quotaMeter(user.monthAiUsd, user.quotaUsd);
   const quota = user.quotaUsd;
-  const ratio = quota === null ? 0 : quota === 0 ? 1 : Math.min(1, spent / quota);
-  const tone = quota === null ? "electric" : ratio >= 1 ? "danger" : ratio >= 0.8 ? "warning" : "success";
 
   function start() {
     setDraft(quota === null ? "" : String(quota));
@@ -448,18 +752,13 @@ function QuotaCell({ user, onChanged }: { user: WorkspaceUser; onChanged: () => 
     setEditing(true);
   }
 
-  async function save(e: React.FormEvent) {
-    e.preventDefault();
-    const parsed = parseQuotaInput(draft);
-    if (!parsed.ok) {
-      setProblem(parsed.error);
-      return;
-    }
+  async function save(value: number | null) {
     setSaving(true);
+    setProblem(null);
     try {
-      await call({ action: "quota", userId: user.id, quotaUsd: parsed.value });
+      await call({ action: "quota", userId: user.id, quotaUsd: value });
       toast({
-        title: parsed.value === null ? `${user.name}: no personal AI limit.` : `${user.name}: $${parsed.value.toFixed(2)} a month.`,
+        title: value === null ? `${user.name}: no personal AI limit.` : `${user.name}: $${value.toFixed(2)} a month.`,
         description: "Applies to their next AI call.",
         variant: "success",
       });
@@ -472,14 +771,21 @@ function QuotaCell({ user, onChanged }: { user: WorkspaceUser; onChanged: () => 
     }
   }
 
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const parsed = parseQuotaInput(draft);
+    if (!parsed.ok) return setProblem(parsed.error);
+    void save(parsed.value);
+  }
+
   if (editing) {
     return (
-      <form onSubmit={save} className="w-56">
-        <label htmlFor={inputId} className="sr-only">
-          Monthly AI quota of {user.name}, in dollars
-        </label>
+      <form onSubmit={submit} className={cn("w-60", className)} aria-label={`AI quota of ${user.name}`}>
         <div className="flex items-center gap-1">
-          <span className="text-sm text-muted">$</span>
+          <label htmlFor={inputId} className="sr-only">
+            Monthly AI quota of {user.name}, in dollars
+          </label>
+          <span className="text-sm text-muted" aria-hidden>$</span>
           <Input
             id={inputId}
             autoFocus
@@ -490,43 +796,88 @@ function QuotaCell({ user, onChanged }: { user: WorkspaceUser; onChanged: () => 
             onKeyDown={(e) => {
               if (e.key === "Escape") setEditing(false);
             }}
-            className="h-9 w-24 text-sm"
+            className="h-8 w-24 rounded-xl px-3 text-sm"
             aria-invalid={problem ? true : undefined}
           />
-          <Button type="submit" size="icon" variant="primary" loading={saving} aria-label="Save the quota">
-            <Check className="h-4 w-4" aria-hidden />
-          </Button>
-          <Button type="button" size="icon" variant="ghost" aria-label="Keep the quota" onClick={() => setEditing(false)}>
-            <X className="h-4 w-4" aria-hidden />
-          </Button>
+          <Button
+            type="submit"
+            size="icon"
+            variant="primary"
+            loading={saving}
+            aria-label="Save the quota"
+            className="h-8 w-8"
+            leftIcon={<Check className="h-4 w-4" aria-hidden />}
+          />
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            aria-label="Keep the quota"
+            onClick={() => setEditing(false)}
+            className="h-8 w-8"
+            leftIcon={<X className="h-4 w-4" aria-hidden />}
+          />
         </div>
-        <p className={cn("mt-1 text-[0.6875rem]", problem ? "text-danger" : "text-muted")}>
-          {problem ?? "Per month. Empty = no personal limit."}
-        </p>
+        <div className="mt-1.5 flex flex-wrap gap-1" role="group" aria-label="Quick amounts">
+          {QUOTA_PRESETS.map((amount) => (
+            <button
+              key={amount}
+              type="button"
+              disabled={saving}
+              onClick={() => void save(amount)}
+              className={cn(
+                "rounded-lg border px-2 py-0.5 text-[0.6875rem] font-semibold tabular-nums transition hover:border-electric/50 hover:text-electric",
+                quota === amount ? "border-electric/40 bg-electric-soft text-electric" : "border-line text-ink-soft",
+              )}
+            >
+              ${amount}
+            </button>
+          ))}
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => void save(null)}
+            className={cn(
+              "rounded-lg border px-2 py-0.5 text-[0.6875rem] font-semibold transition hover:border-electric/50 hover:text-electric",
+              quota === null ? "border-electric/40 bg-electric-soft text-electric" : "border-line text-ink-soft",
+            )}
+          >
+            No limit
+          </button>
+        </div>
+        {problem && <p className="mt-1 text-[0.6875rem] text-danger" role="alert">{problem}</p>}
       </form>
     );
   }
 
   return (
-    <div className="w-56">
+    <div className={cn("w-60", className)}>
       <div className="flex items-baseline justify-between gap-2">
         <p className="tabular-nums text-sm">
-          <span className="font-semibold text-ink">{formatUsd(spent)}</span>
-          <span className="text-muted"> / {quota === null ? "no limit" : `$${quota.toFixed(2)}`}</span>
+          <span className="font-semibold text-ink">{formatUsd(user.monthAiUsd)}</span>
+          <span className="text-muted">{quota === null ? " spent" : ` of $${quota.toFixed(2)}`}</span>
         </p>
         <button
           type="button"
           onClick={start}
-          className="inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-xs font-semibold text-electric hover:bg-electric-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-electric"
+          className="inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-xs font-semibold text-electric transition hover:bg-electric-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-electric"
           aria-label={`Change the AI quota of ${user.name}`}
         >
-          <Pencil className="h-3 w-3" aria-hidden /> Edit
+          <Pencil className="h-3 w-3" aria-hidden />
+          {quota === null ? "Set limit" : "Edit"}
         </button>
       </div>
       {quota !== null && (
-        <Progress value={ratio * 100} tone={tone} className="mt-1.5" aria-label={`${Math.round(ratio * 100)}% of the quota used`} />
+        <Progress value={meter.ratio * 100} tone={meter.tone} className="mt-1.5" aria-label={`${Math.round(meter.ratio * 100)}% of the quota used`} />
       )}
-      {quota !== null && ratio >= 1 && <p className="mt-1 text-[0.6875rem] font-semibold text-danger">Quota used up: AI calls refused</p>}
+      <p
+        className={cn(
+          "mt-1 text-[0.6875rem]",
+          meter.tone === "danger" ? "font-semibold text-danger" : meter.tone === "warning" ? "font-semibold text-[hsl(32_90%_34%)]" : "text-muted",
+        )}
+      >
+        {meter.note}
+      </p>
     </div>
   );
 }
@@ -544,7 +895,7 @@ function CreateUserModal({
   open: boolean;
   allowedDomain: string | null;
   onClose: () => void;
-  onCreated: (user: Pick<WorkspaceUser, "name" | "email">, token: string, expiresAt: string) => void;
+  onCreated: (target: LinkTarget) => void;
 }) {
   const [email, setEmail] = React.useState("");
   const [name, setName] = React.useState("");
@@ -588,7 +939,7 @@ function CreateUserModal({
         role,
         quotaUsd: parsed.value,
       });
-      onCreated({ name: name.trim() || address.split("@")[0], email: address }, made.token, made.expiresAt);
+      onCreated({ user: { name: name.trim() || address.split("@")[0], email: address }, token: made.token, expiresAt: made.expiresAt });
     } catch (err) {
       setProblem(err instanceof Error ? err.message : "The user was not created.");
     } finally {
@@ -640,15 +991,7 @@ function CreateUserModal({
 
 /* ---- The invitation link (shown once) ---------------------------------------- */
 
-function InvitationLinkModal({
-  value,
-  days,
-  onClose,
-}: {
-  value: { user: Pick<WorkspaceUser, "name" | "email">; token: string; expiresAt: string } | null;
-  days: number;
-  onClose: () => void;
-}) {
+function InvitationLinkModal({ value, days, onClose }: { value: LinkTarget | null; days: number; onClose: () => void }) {
   const { toast } = useToast();
   const url = value ? invitationLink(window.location.origin, value.token) : "";
   const message = value

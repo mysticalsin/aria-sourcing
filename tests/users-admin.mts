@@ -232,6 +232,53 @@ test("model rules: status, quota input, password, link fragment", () => {
   assert.equal(server.emailDomainAllowed("a@anything.test", ""), true);
 });
 
+test("the Team table: search, filter, sort and wording", () => {
+  const now = new Date("2026-12-08T12:00:00Z");
+  const user = (name: string, extra: Partial<import("../src/lib/users/model").WorkspaceUser> = {}) => ({
+    id: crypto.randomUUID(), email: `${name.toLowerCase().replace(/\s+/g, ".")}@corp.test`, name, role: "member" as const,
+    status: "active" as const, createdAt: null, lastSignInAt: null, invitationExpiresAt: null, quotaUsd: null, monthAiUsd: 0,
+    activity: { ...model.EMPTY_ACTIVITY }, linkedinPaired: false, isSelf: false, ...extra,
+  });
+  const users = [
+    user("Zoé Martin", { monthAiUsd: 4, lastSignInAt: "2026-12-08T09:00:00Z", activity: { ...model.EMPTY_ACTIVITY, candidatesAdded: 3 } }),
+    user("Ada Admin", { role: "admin", monthAiUsd: 9, lastSignInAt: "2026-12-01T09:00:00Z" }),
+    user("Ines Invitee", { status: "invited", invitationExpiresAt: "2026-12-14T12:00:00Z" }),
+    user("Old Link", { status: "expired" }),
+  ];
+  const names = (view: Partial<Parameters<typeof model.visibleUsers>[1]>) =>
+    model.visibleUsers(users, { query: "", filter: "all", sort: "name", direction: "asc", ...view }).map((u) => u.name);
+  assert.deepEqual(names({}), ["Ada Admin", "Ines Invitee", "Old Link", "Zoé Martin"]);
+  assert.deepEqual(names({ query: "zoe" }), ["Zoé Martin"], "accents ignored");
+  assert.deepEqual(names({ query: "INVITEE@" }), ["Ines Invitee"], "email searched");
+  assert.deepEqual(names({ filter: "invited" }), ["Ines Invitee", "Old Link"], "expired links count as not signed in");
+  assert.deepEqual(names({ filter: "active", sort: "ai", direction: "desc" }), ["Ada Admin", "Zoé Martin"]);
+  assert.deepEqual(names({ sort: "lastSignIn", direction: "desc" }), ["Zoé Martin", "Ada Admin", "Ines Invitee", "Old Link"], "never signed in last");
+  assert.deepEqual(names({ sort: "sourced", direction: "desc" })[0], "Zoé Martin");
+  assert.deepEqual(model.filterCounts(users), { all: 4, active: 2, invited: 2 });
+  assert.equal(model.isSoleAdmin(users, users[1]), true);
+  assert.equal(model.isSoleAdmin([...users, user("Bo Admin", { role: "admin" })], users[1]), false);
+
+  assert.equal(model.relativeTime(null, now), "Never");
+  assert.equal(model.relativeTime("2026-12-08T11:59:40Z", now), "Just now");
+  assert.equal(model.relativeTime("2026-12-08T11:48:00Z", now), "12 min ago");
+  assert.equal(model.relativeTime("2026-12-08T09:00:00Z", now), "3 h ago");
+  assert.equal(model.relativeTime("2026-12-07T10:00:00Z", now), "Yesterday");
+  assert.equal(model.relativeTime("2026-12-04T12:00:00Z", now), "4 days ago");
+  assert.equal(model.relativeTime("2026-11-20T12:00:00Z", now), "20 Nov");
+  assert.equal(model.expiresIn("2026-12-14T12:00:00Z", now), "expires in 6 days");
+  assert.equal(model.expiresIn("2026-12-08T20:00:00Z", now), "expires within a day");
+  assert.equal(model.expiresIn("2026-12-01T00:00:00Z", now), "expired");
+
+  assert.deepEqual(model.quotaMeter(3, null), { ratio: 0, tone: "electric", note: "No personal limit" });
+  assert.deepEqual(model.quotaMeter(2, 10), { ratio: 0.2, tone: "success", note: "$8.00 left" });
+  assert.equal(model.quotaMeter(8.5, 10).tone, "warning");
+  assert.deepEqual(model.quotaMeter(12, 10), { ratio: 1, tone: "danger", note: "Used up: AI calls refused" });
+  assert.equal(model.quotaMeter(0, 0).tone, "danger");
+  assert.equal(model.initials("Ines Invitee", "x@y.z"), "II");
+  assert.equal(model.initials("jean-paul.sartre", "x@y.z"), "JS");
+  assert.equal(model.initials("", "ada@corp.test"), "AD");
+});
+
 test("the Users entry is in the navigation for admins only", async () => {
   const { navItemsFor, searchPagesFor } = await import("../src/components/app/nav");
   assert.ok(navItemsFor("admin").some((n) => n.href === "/users"));

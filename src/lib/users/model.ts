@@ -113,3 +113,117 @@ export function tokenFromHash(hash: string): string | null {
 
 /** aria_inv_ + 43 base64url characters (32 random bytes). */
 export const INVITATION_TOKEN = /^aria_inv_[A-Za-z0-9_-]{43}$/;
+
+/* ---- The Team table: search, filter, sort, wording ---------------------- */
+
+export type UserFilter = "all" | "active" | "invited";
+export type UserSortKey = "name" | "ai" | "sourced" | "outreach" | "lastSignIn";
+export type SortDirection = "asc" | "desc";
+
+/** A column's first click: names A-Z, figures and dates biggest / latest first. */
+export const DEFAULT_DIRECTION: Record<UserSortKey, SortDirection> = {
+  name: "asc",
+  ai: "desc",
+  sourced: "desc",
+  outreach: "desc",
+  lastSignIn: "desc",
+};
+
+/** "invited" also holds expired links: everyone who has not signed in yet. */
+export function matchesFilter(user: WorkspaceUser, filter: UserFilter): boolean {
+  if (filter === "all") return true;
+  return filter === "active" ? user.status === "active" : user.status !== "active";
+}
+
+export function filterCounts(users: WorkspaceUser[]): Record<UserFilter, number> {
+  return {
+    all: users.length,
+    active: users.filter((u) => matchesFilter(u, "active")).length,
+    invited: users.filter((u) => matchesFilter(u, "invited")).length,
+  };
+}
+
+const fold = (text: string) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+function sortValue(user: WorkspaceUser, key: UserSortKey): number | string {
+  switch (key) {
+    case "name":
+      return fold(user.name);
+    case "ai":
+      return user.monthAiUsd;
+    case "sourced":
+      return user.activity.candidatesAdded;
+    case "outreach":
+      return user.activity.invitationsSent + user.activity.messagesSent;
+    case "lastSignIn":
+      return user.lastSignInAt ? Date.parse(user.lastSignInAt) : Number.NEGATIVE_INFINITY;
+  }
+}
+
+/** The rows shown: search (name or email, accents ignored), filter, then sort; ties by name. */
+export function visibleUsers(
+  users: WorkspaceUser[],
+  view: { query: string; filter: UserFilter; sort: UserSortKey; direction: SortDirection },
+): WorkspaceUser[] {
+  const query = fold(view.query.trim());
+  const sign = view.direction === "asc" ? 1 : -1;
+  return users
+    .filter((u) => matchesFilter(u, view.filter))
+    .filter((u) => !query || fold(`${u.name} ${u.email}`).includes(query))
+    .sort((a, b) => {
+      const x = sortValue(a, view.sort);
+      const y = sortValue(b, view.sort);
+      const order = typeof x === "string" ? x.localeCompare(String(y)) : x === y ? 0 : x < (y as number) ? -1 : 1;
+      return order * sign || fold(a.name).localeCompare(fold(b.name));
+    });
+}
+
+/** The only admin of the workspace: their role cannot change (the server refuses it too). */
+export function isSoleAdmin(users: WorkspaceUser[], user: WorkspaceUser): boolean {
+  return user.role === "admin" && users.filter((u) => u.role === "admin").length === 1;
+}
+
+/** "Never", "Just now", "12 min ago", "3 h ago", "Yesterday", "4 days ago", then the date. */
+export function relativeTime(iso: string | null, now: Date): string {
+  if (!iso) return "Never";
+  const then = Date.parse(iso);
+  if (!Number.isFinite(then)) return "Never";
+  const minutes = Math.max(0, Math.round((now.getTime() - then) / 60_000));
+  if (minutes < 1) return "Just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.round(hours / 24);
+  if (days === 1) return "Yesterday";
+  if (days < 7) return `${days} days ago`;
+  return new Date(then).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: days > 300 ? "numeric" : undefined });
+}
+
+/** "expires today", "expires tomorrow", "expires in 6 days". */
+export function expiresIn(iso: string | null, now: Date): string {
+  if (!iso) return "expired";
+  const days = Math.ceil((Date.parse(iso) - now.getTime()) / 86_400_000);
+  if (days <= 0) return "expired";
+  if (days === 1) return "expires within a day";
+  return `expires in ${days} days`;
+}
+
+/** The quota meter: how full, its tone, and the line under it. */
+export function quotaMeter(spentUsd: number, quotaUsd: number | null): {
+  ratio: number;
+  tone: "electric" | "success" | "warning" | "danger";
+  note: string;
+} {
+  if (quotaUsd === null) return { ratio: 0, tone: "electric", note: "No personal limit" };
+  const ratio = quotaUsd === 0 ? 1 : Math.min(1, spentUsd / quotaUsd);
+  if (ratio >= 1) return { ratio, tone: "danger", note: "Used up: AI calls refused" };
+  const left = `$${(quotaUsd - spentUsd).toFixed(2)} left`;
+  return ratio >= 0.8 ? { ratio, tone: "warning", note: `Almost used: ${left}` } : { ratio, tone: "success", note: left };
+}
+
+/** Two letters for the avatar: first and last name, else the email. */
+export function initials(name: string, email: string): string {
+  const words = name.trim().split(/[\s._-]+/).filter(Boolean);
+  const letters = words.length >= 2 ? `${words[0][0]}${words[words.length - 1][0]}` : (words[0] ?? email).slice(0, 2);
+  return letters.toUpperCase();
+}
