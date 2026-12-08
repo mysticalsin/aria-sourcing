@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { Card, CardContent, Badge, useToast } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import { useActions, useRole } from "@/lib/store";
@@ -32,7 +33,8 @@ export function RolesPanel() {
             <Badge tone="electric" size="sm"><Check className="h-3 w-3" /> current</Badge>
           </div>
           <p className="text-xs text-muted">
-            This access level is assigned to your signed-in profile. An administrator changes teammate roles in the identity directory, not in shared workspace settings.
+            This access level is assigned to your signed-in profile. Admins change roles, invite users and set AI quotas on the{" "}
+            <Link href="/users" className="font-semibold text-electric underline-offset-2 hover:underline">Users</Link> page.
           </p>
         </CardContent>
       </Card>

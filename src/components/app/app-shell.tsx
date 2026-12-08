@@ -12,15 +12,21 @@ import { SectionTabs } from "./section-tabs";
 import { Onboarding } from "./onboarding";
 import { TutorialProvider } from "@/components/tutorial/tutorial";
 import { WorkspaceStatusPanel } from "./workspace-status-panel";
+import { BrowserWarning } from "./browser-warning";
 import { useWorkspaceStatus } from "@/lib/store";
 import { workspaceBlocksProduct } from "@/lib/workspace-status";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
 
-  // Auth screens and the public career-site chatbox render full-bleed, without
-  // the recruiter console chrome.
-  if (pathname.startsWith("/login") || pathname.startsWith("/careers") || pathname.startsWith("/unsubscribe")) return <>{children}</>;
+  // Auth screens (sign-in, invitation) and the public career-site chatbox
+  // render full-bleed, without the recruiter console chrome.
+  if (
+    pathname.startsWith("/login") ||
+    pathname.startsWith("/auth/") ||
+    pathname.startsWith("/careers") ||
+    pathname.startsWith("/unsubscribe")
+  ) return <>{children}</>;
 
   return <ProtectedAppShell pathname={pathname}>{children}</ProtectedAppShell>;
 }
@@ -51,6 +57,7 @@ function ProtectedAppShell({ children, pathname }: { children: React.ReactNode; 
         <TopBar />
         <main id="main-content" className="flex-1 px-4 pb-24 pt-6 sm:px-6 lg:px-8 lg:pb-10 print:p-0">
           <div className="mx-auto w-full max-w-[1400px]">
+            <BrowserWarning dismissible className="mb-5 print:hidden" />
             <SectionTabs pathname={pathname} />
             {children}
           </div>

@@ -8,7 +8,7 @@ import { useTutorial } from "@/components/tutorial/tutorial";
 import { cn } from "@/lib/utils";
 import { CommandSearch } from "./command-search";
 import { AriaLockup, AriaWordmark } from "./logo";
-import { NAV_ITEMS, NAV_SECTIONS, NEW_CAMPAIGN_HREF, isNavActive } from "./nav";
+import { NAV_SECTIONS, NEW_CAMPAIGN_HREF, isNavActive, navItemsFor } from "./nav";
 import {
   useActions,
   useActiveCampaign,
@@ -16,6 +16,7 @@ import {
   useWorkspaceStateGetter,
   useHydrated,
   useRecommendations,
+  useRole,
   useSeats,
   useSettings,
 } from "@/lib/store";
@@ -55,6 +56,8 @@ function menuKeyHandler(
 export function TopBar() {
   const router = useRouter();
   const pathname = usePathname();
+  const role = useRole();
+  const navItems = React.useMemo(() => navItemsFor(role), [role]);
   const campaigns = useCampaigns();
   const active = useActiveCampaign();
   const recommendations = useRecommendations();
@@ -443,7 +446,7 @@ export function TopBar() {
                   </p>
                 )}
                 <ul className="space-y-0.5">
-                  {NAV_ITEMS.filter((n) => n.section === section).map((item) => {
+                  {navItems.filter((n) => n.section === section).map((item) => {
                     const active = isNavActive(item, pathname);
                     const Icon = item.icon;
                     return (

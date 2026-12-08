@@ -13,6 +13,7 @@ import {
 } from "@/lib/supabase/config";
 import { AriaLockup } from "@/components/app/logo";
 import { TalentField } from "@/components/auth/talent-field";
+import { BrowserWarning } from "@/components/app/browser-warning";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -129,6 +130,7 @@ function LoginInner() {
           <p className="mt-3 text-base leading-relaxed text-ink-soft">
             Sign in to source, score and contact candidates for Mantu Group roles.
           </p>
+          <BrowserWarning className="mt-6" />
 
           {error && (
             <p role="alert" className="mt-6 flex items-start gap-2 rounded-2xl bg-danger-soft px-4 py-3 text-sm text-danger">

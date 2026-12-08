@@ -12,8 +12,11 @@ import {
   History,
   Brain,
   Coins,
+  UserCog,
   type LucideIcon,
 } from "lucide-react";
+import { can, type Permission } from "@/lib/rbac";
+import type { Role } from "@/lib/types";
 
 export type NavSection = "Home" | "Recruit" | "Engage" | "Analyze" | "System";
 
@@ -25,6 +28,8 @@ export interface NavItem {
   description: string;
   /** Other routes that belong to this entry (its tabs), so it stays lit there. */
   match?: string[];
+  /** Shown only to roles holding this permission (the page checks it too). */
+  permission?: Permission;
 }
 
 /** The one way to create a campaign, for one role or several. */
@@ -101,12 +106,25 @@ const ALL_NAV_ITEMS: NavItem[] = [
   { href: "/fleet", label: "Mailboxes", icon: Mail, section: "System", description: "Sender mailboxes & suppression" },
   { href: "/skills", label: "Skills", icon: Brain, section: "System", description: "Learned playbooks" },
   { href: "/sessions", label: "History", icon: History, section: "System", description: "Candidate journeys & audit pack" },
+  {
+    href: "/users",
+    label: "Users",
+    icon: UserCog,
+    section: "System",
+    description: "Accounts, invitations, AI quotas and activity",
+    permission: "manage_roles",
+  },
   { href: "/settings", label: "Settings", icon: Settings, section: "System", description: "Integrations & compliance" },
 ];
 
 export const NAV_ITEMS: NavItem[] = ALL_NAV_ITEMS
   .filter((item) => inPocScope(item.href))
   .map((item) => (item.match ? { ...item, match: item.match.filter(inPocScope) } : item));
+
+/** The entries this role sees. */
+export function navItemsFor(role: Role): NavItem[] {
+  return NAV_ITEMS.filter((item) => !item.permission || can(role, item.permission));
+}
 
 function underRoute(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
@@ -130,10 +148,15 @@ export const MOBILE_NAV: NavItem[] = ["/", "/campaigns", "/candidates", "/outrea
 
 /** Every page the command search can open: nav entries, their tabs and the
  *  new-campaign flow. */
-export const SEARCH_PAGES: { href: string; label: string; description: string }[] = [
+export const SEARCH_PAGES: { href: string; label: string; description: string; permission?: Permission }[] = [
   { href: NEW_CAMPAIGN_HREF, label: "New campaign", description: "One role or several, from a brief or an email" },
   ...NAV_ITEMS,
   ...SECTION_TABS.flat()
     .filter((tab) => !NAV_ITEMS.some((n) => n.href === tab.href))
     .map((tab) => ({ ...tab, description: NAV_ITEMS.find((n) => n.match?.includes(tab.href))?.label ?? "" })),
 ];
+
+/** The search pages this role may open. */
+export function searchPagesFor(role: Role) {
+  return SEARCH_PAGES.filter((page) => !page.permission || can(role, page.permission));
+}

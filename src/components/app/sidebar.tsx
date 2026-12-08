@@ -4,15 +4,17 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { NAV_ITEMS, NAV_SECTIONS, NEW_CAMPAIGN_HREF, isNavActive, type NavItem } from "./nav";
+import { NAV_SECTIONS, NEW_CAMPAIGN_HREF, isNavActive, navItemsFor, type NavItem } from "./nav";
 import { AriaLockup } from "./logo";
 import { GraduationCap, Plus } from "lucide-react";
 import { useTutorial } from "@/components/tutorial/tutorial";
-import { useOutreach } from "@/lib/store";
+import { useOutreach, useRole } from "@/lib/store";
 
 export function Sidebar() {
   const pathname = usePathname();
   const tutorial = useTutorial();
+  const role = useRole();
+  const navItems = React.useMemo(() => navItemsFor(role), [role]);
 
   return (
     <aside className="hidden lg:flex w-[260px] shrink-0 flex-col sidebar-glass sticky top-0 h-screen print:!hidden">
@@ -36,7 +38,7 @@ export function Sidebar() {
 
       <nav className="flex-1 overflow-y-auto px-3 pb-3" aria-label="Primary">
         <ul className="mb-3">
-          {NAV_ITEMS.filter((n) => n.section === "Home").map((item) => (
+          {navItems.filter((n) => n.section === "Home").map((item) => (
             <SidebarLink key={item.href} item={item} active={isNavActive(item, pathname)} />
           ))}
         </ul>
@@ -44,7 +46,7 @@ export function Sidebar() {
           <div key={section} className="mb-3">
             <p className="eyebrow px-3 pb-1">{section}</p>
             <ul className="space-y-0.5">
-              {NAV_ITEMS.filter((n) => n.section === section).map((item) => (
+              {navItems.filter((n) => n.section === section).map((item) => (
                 <SidebarLink key={item.href} item={item} active={isNavActive(item, pathname)} />
               ))}
             </ul>

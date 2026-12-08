@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Search, CornerDownLeft, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { lockBodyScroll, unlockBodyScroll } from "@/lib/scroll-lock";
-import { SEARCH_PAGES } from "./nav";
+import { searchPagesFor } from "./nav";
 import { useTutorial } from "@/components/tutorial/tutorial";
 import {
   useActions,
@@ -14,6 +14,7 @@ import {
   useCandidates,
   useWorkspaceStateGetter,
   useHydrated,
+  useRole,
   useSeats,
 } from "@/lib/store";
 import { campaignToAriaContext, parseCommand } from "@/lib/aria-command";
@@ -46,6 +47,7 @@ export function CommandSearch() {
   const hydrated = useHydrated();
   const seats = useSeats();
   const activeCampaignId = useActiveCampaignId();
+  const role = useRole();
   const { toast } = useToast();
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
@@ -92,7 +94,7 @@ export function CommandSearch() {
   const results = React.useMemo<Result[]>(() => {
     const q = query.trim().toLowerCase();
     const out: Result[] = [];
-    SEARCH_PAGES.forEach((n) => {
+    searchPagesFor(role).forEach((n) => {
       if (!q || n.label.toLowerCase().includes(q) || n.description.toLowerCase().includes(q))
         out.push({ id: `nav-${n.href}`, label: n.label, hint: n.description, group: "Pages", run: () => router.push(n.href) });
     });
@@ -187,6 +189,7 @@ export function CommandSearch() {
     seats,
     toast,
     tutorial,
+    role,
   ]);
 
   const grouped = React.useMemo(() => {
