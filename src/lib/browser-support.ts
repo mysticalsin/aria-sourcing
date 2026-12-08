@@ -90,7 +90,7 @@ export function browserWarning(info: BrowserInfo): { title: string; body: string
     case "chromium":
       return {
         title: `ARIA is made for Google Chrome, not ${info.name}`,
-        body: `${info.name} can load Chrome extensions, but the ARIA LinkedIn extension is only supported in Chrome: reading LinkedIn profiles, invitations and messages may not work here.`,
+        body: `${info.name.charAt(0).toUpperCase()}${info.name.slice(1)} can load Chrome extensions, but the ARIA LinkedIn extension is only supported in Chrome: reading LinkedIn profiles, invitations and messages may not work here.`,
       };
     case "mobile":
       return {

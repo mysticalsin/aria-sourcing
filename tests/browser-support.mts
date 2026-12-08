@@ -37,6 +37,7 @@ test("other Chromium browsers are told only Chrome is supported", () => {
   assert.deepEqual(detectBrowser({ userAgent: headless, brands: brands("Chromium", "HeadlessChrome") }), { kind: "chromium", name: "this Chromium browser" });
   assert.deepEqual(detectBrowser({ userAgent: headless }), { kind: "chromium", name: "this Chromium browser" });
   assert.match(browserWarning({ kind: "chromium", name: "Microsoft Edge" })?.body ?? "", /only supported in Chrome/);
+  assert.match(browserWarning({ kind: "chromium", name: "this Chromium browser" })?.body ?? "", /^This Chromium browser can load/);
 });
 
 test("Firefox, Safari and phones are told what will not work", () => {
