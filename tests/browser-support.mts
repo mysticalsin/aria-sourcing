@@ -32,6 +32,10 @@ test("other Chromium browsers are told only Chrome is supported", () => {
   // Brave shows Chrome's user agent and brands, but exposes navigator.brave.
   assert.deepEqual(detectBrowser({ userAgent: UA.chromeMac, brands: brands("Chromium", "Google Chrome"), isBrave: true }), { kind: "chromium", name: "Brave" });
   assert.deepEqual(detectBrowser({ userAgent: UA.chromeMac, brands: brands("Chromium", "Not_A Brand") }), { kind: "chromium", name: "this Chromium browser" });
+  // Headless Chromium (Playwright) was once named "Safari": "HeadlessChrome/" has no word boundary before "Chrome".
+  const headless = UA.chromeMac.replace("Chrome/", "HeadlessChrome/");
+  assert.deepEqual(detectBrowser({ userAgent: headless, brands: brands("Chromium", "HeadlessChrome") }), { kind: "chromium", name: "this Chromium browser" });
+  assert.deepEqual(detectBrowser({ userAgent: headless }), { kind: "chromium", name: "this Chromium browser" });
   assert.match(browserWarning({ kind: "chromium", name: "Microsoft Edge" })?.body ?? "", /only supported in Chrome/);
 });
 

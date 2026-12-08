@@ -1,9 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { Check, Copy, Download, RefreshCw } from "lucide-react";
+import { AlertTriangle, Check, Copy, Download, RefreshCw } from "lucide-react";
 import { Button, useToast } from "@/components/ui";
-import { BrowserWarning, useBrowser } from "@/components/app/browser-warning";
+import { useBrowser } from "@/components/app/browser-warning";
+import { CHROME_DOWNLOAD_URL } from "@/lib/browser-support";
 import { extensionOutdated } from "@/lib/extension/version";
 import { cn } from "@/lib/utils";
 
@@ -103,7 +104,18 @@ export function ExtensionInstall({ detected, version }: { detected: boolean; ver
   ];
   return (
     <div className="space-y-3">
-      {browser && browser.kind !== "chrome" && <BrowserWarning />}
+      {browser && browser.kind !== "chrome" && (
+        // The page banner says what will not work; here, only what to do.
+        <p className="flex items-start gap-2 rounded-xl bg-warning-soft px-3 py-2 text-ink">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(32_90%_34%)]" aria-hidden />
+          <span>
+            You are in {browser.name}: install the extension from Google Chrome.{" "}
+            <a href={CHROME_DOWNLOAD_URL} target="_blank" rel="noreferrer" className="font-semibold text-electric underline-offset-2 hover:underline">
+              Get Chrome
+            </a>
+          </span>
+        </p>
+      )}
       <ol className="space-y-1.5">
         {steps.map((step, i) => (
           <li key={i} className="flex gap-2">

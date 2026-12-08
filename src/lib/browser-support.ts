@@ -52,17 +52,15 @@ export function detectBrowser(evidence: BrowserEvidence): BrowserInfo {
 
   const brands = (evidence.brands ?? []).map((b) => b.brand);
   if (brands.length) {
+    // Only Chromium browsers expose userAgentData brands.
     for (const [pattern, name] of CHROMIUM_BRANDS) if (brands.some((b) => pattern.test(b))) return { kind: "chromium", name };
     if (brands.includes("Google Chrome")) return { kind: "chrome", name: "Google Chrome" };
+    return { kind: "chromium", name: "this Chromium browser" };
   }
   for (const [pattern, name] of CHROMIUM_UA) if (pattern.test(ua)) return { kind: "chromium", name };
   if (/\bFirefox\//.test(ua)) return { kind: "other", name: "Firefox" };
-  if (/\bChrome\//.test(ua)) {
-    // Branded Chromium browsers say so in userAgentData; a bare "Chromium" brand is not Chrome.
-    return brands.length && !brands.includes("Google Chrome")
-      ? { kind: "chromium", name: "this Chromium browser" }
-      : { kind: "chrome", name: "Google Chrome" };
-  }
+  if (/HeadlessChrome\/|\bChromium\//.test(ua)) return { kind: "chromium", name: "this Chromium browser" };
+  if (/\bChrome\//.test(ua)) return { kind: "chrome", name: "Google Chrome" };
   if (/\bSafari\//.test(ua)) return { kind: "other", name: "Safari" };
   return { kind: "other", name: "this browser" };
 }
