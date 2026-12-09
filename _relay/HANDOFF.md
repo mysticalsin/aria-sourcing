@@ -40,7 +40,14 @@ status: autopilot-product-and-admin-switch-on-3010
 - Independent review subagent of d70fc286 could not run (API rate/weekly
   limit). Codex review of d70fc286 is still wanted (see Next steps).
 - Open Codex findings unchanged (8, pre-existing: key rotations, DPO, Azure).
-<!-- aria-sourcing-ad: account notes -->
+- My account (aria-sourcing-ad; 2bc43af2 + the fix commit after it): /account
+  from the user menu. E2E on :3010 (throwaway users-e2e.test admin, deleted
+  afterwards): name and job title saved (menu shows the title), a 600x400
+  image uploaded and cropped to a 256 px square (served immutable while its
+  version holds), photo and title on the Users page, a wrong current
+  password refused then the change accepted with this browser still signed
+  in, photo removed, phone layout, "Sign out everywhere", old password
+  refused and new one accepted. Migration 0015 applied on :3010.
 
 ## Done this shift
 
@@ -131,9 +138,15 @@ status: autopilot-product-and-admin-switch-on-3010
    `issues/03-azure-scale-out.md`.
 4. Carried over: Chrome extension address -> http://localhost:3010; ADR 0003
    review, DPO on the Odoo erasure rule, IT prerequisites.
-<!-- aria-sourcing-ad: account notes -->
+5. My account follow-ups (aria-sourcing-ad): a personal LinkedIn sign-off
+   from the job title (drafts sign with the seat signature today, email
+   only); an admin may want to edit a teammate's job title from Users.
 
 ## Decisions made (don't relitigate)
+
+- Owner 2026-12-08: each person manages their own account (/account):
+  name, job title, photo, password, sessions; they see their AI quota but
+  only an admin changes it (Users page). Email changes stay with admins.
 
 - Owner 2026-12-08 (shift 479): admins turn Autopilot on/off for the whole
   workspace. Agent choices within the ask (`.scratch/autopilot-product/spec.md`
@@ -319,6 +332,15 @@ status: autopilot-product-and-admin-switch-on-3010
   recorded on synthetic demo profiles (owner, 2026-11-02).
 
 ## Watch out
+
+- My account: a GoTrue admin password update (`updateUserById({password})`)
+  ends EVERY session of that user, the caller's included; the account page
+  signs the browser back in with the new password right after
+  (`account-page.tsx` SecurityCard). The invitation page is unaffected (no
+  session yet). Photo versions: PostgREST returns `...+00:00` where the
+  upload answered `...Z`: compare `Date.parse`, never the strings.
+- A brand-new account sees the "Welcome to Aria" tour on its first Home
+  load: Playwright scripts click its Skip before using the top bar.
 
 - Autopilot (shift 479): every agent route and the tick need migration
   0014 (`agent_workspace_policies`, `agent_runner_status`, new columns;
