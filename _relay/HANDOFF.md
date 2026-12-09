@@ -34,6 +34,10 @@ status: audit-limits-closed-session-csp-ratelimit-webhooks
   httpOnly session, nonce CSP, /campaigns /candidates /linkedin
   /autopilot /settings 200, no CSP violation, no page error. Backup taken
   first: `backups/aria-3010-before-shift481-20261209-1444.dump`.
+- Next.js 16.5.1 (was 16.4.6), owner ask 2026-12-09; gate green and the
+  deployment image checked in Chromium. :3010 still runs 16.4.6 until its
+  next `up -d --build`. Bundled docs are now under
+  `node_modules/next/dist/docs/app/` (no more `01-app/`).
 - Open Codex findings unchanged (8).
 
 ## Done this shift
