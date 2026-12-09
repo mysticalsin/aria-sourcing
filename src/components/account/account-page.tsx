@@ -383,7 +383,16 @@ function SecurityCard({ account }: { account: AccountReport }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ current, next }),
       });
-      await getBrowserSupabase()?.auth.signOut({ scope: "others" }).catch(() => undefined);
+      // GoTrue ends every session of the account on a password change (this one
+      // included): sign this browser back in with the new password at once.
+      const supabase = getBrowserSupabase();
+      const relogin = supabase
+        ? await supabase.auth.signInWithPassword({ email: account.email, password: next }).catch((cause: unknown) => ({ error: cause }))
+        : { error: "no client" };
+      if (relogin.error) {
+        window.location.href = `/login?error=${encodeURIComponent("Your password was changed: sign in with the new one.")}`;
+        return;
+      }
       setCurrent("");
       setNext("");
       setAgain("");

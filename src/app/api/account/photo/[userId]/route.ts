@@ -19,7 +19,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ user
   try {
     const photo = await readPhoto(auth.ctx, userId.data);
     if (!photo) return new NextResponse(null, { status: 404, headers: { "Cache-Control": "no-store" } });
-    const versioned = req.nextUrl.searchParams.get("v") === photo.version;
+    // The same instant may come back as "...Z" (upload answer) or "...+00:00" (database): compare the time.
+    const asked = Date.parse(req.nextUrl.searchParams.get("v") ?? "");
+    const versioned = Number.isFinite(asked) && asked === Date.parse(photo.version);
     return new Response(new Uint8Array(photo.bytes), {
       headers: {
         "Content-Type": photo.type,
