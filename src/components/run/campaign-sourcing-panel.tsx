@@ -180,6 +180,28 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
     catch (err) { setError(err instanceof Error ? err.message : "Run could not be closed."); }
     finally { inFlight.current = false; if (liveRef.current) setBusy(false); }
   }
+  // The shortlist and the person being read show their name, photo and
+  // link under confidentiality mode when the user's reveal rule applies (a
+  // paired LinkedIn extension or "Reveal on open", owner 2026-12-07); each
+  // person shown that way is logged once, like a reveal.
+  const revealsFor = (c: Candidate) => revealsOnOpen({
+    confidentialityMode: Boolean(settings.confidentialityMode), setting: Boolean(settings.revealOnOpen),
+    extensionPaired: Boolean(fullReads?.paired), requested: false,
+    outreachPurpose: hasOutreachPurpose(c.stage), erased: isCandidateErasureTombstone(c),
+  });
+  const newCandidates = current ? candidates.filter((c) => c.sourceRunId === current.id).slice(0, 5) : [];
+  // Each person the shortlist shows by the reveal rule is logged once.
+  const loggedReveals = React.useRef(new Set<string>());
+  // Hooks run before the early return below (same order on every render);
+  // nothing is logged while the panel is not shown.
+  const revealedIds = enabled && campaign ? newCandidates.filter((c) => revealsFor(c)).map((c) => c.id).join(",") : "";
+  React.useEffect(() => {
+    for (const id of revealedIds ? revealedIds.split(",") : []) {
+      if (loggedReveals.current.has(id)) continue;
+      loggedReveals.current.add(id);
+      actions.recordPiiReveal(id);
+    }
+  }, [revealedIds, actions]);
   if (!enabled || !campaign) return null;
   const area = geoTargetForJob(campaign.jobAnalysis);
   const plan = webQuery.trim()
@@ -190,15 +212,6 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
   const active = current?.status === "active";
   // After the searches, the scan goes on with the full reads of its profiles.
   const readingPhase = Boolean(fullReads?.paired && readsWaiting && current && current.id === runs[0]?.id);
-  // The shortlist and the person being read show their name, photo and
-  // link under confidentiality mode when the user's reveal rule applies (a
-  // paired LinkedIn extension or "Reveal on open", owner 2026-12-07); each
-  // person shown that way is logged once, like a reveal.
-  const revealsFor = (c: Candidate) => revealsOnOpen({
-    confidentialityMode: Boolean(settings.confidentialityMode), setting: Boolean(settings.revealOnOpen),
-    extensionPaired: Boolean(fullReads?.paired), requested: false,
-    outreachPurpose: hasOutreachPurpose(c.stage), erased: isCandidateErasureTombstone(c),
-  });
   const readCounts = fullReads?.paired ? fullReads.counts : null;
   const readingNow = fullReads?.readingCandidateId ? candidates.find((c) => c.id === fullReads.readingCandidateId) : undefined;
   const scanReads: ScanReads | null = readCounts ? {
@@ -208,17 +221,6 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
     ...(readingNow ? { currentName: shortlistIdentity(readingNow, settings.confidentialityMode, revealsFor(readingNow)).name } : {}),
     online: fullReads?.online, signedOut: Boolean(fullReads?.online && fullReads?.sessionPresent === false),
   } : null;
-  const newCandidates = current ? candidates.filter((c) => c.sourceRunId === current.id).slice(0, 5) : [];
-  // Each person the shortlist shows by the reveal rule is logged once.
-  const loggedReveals = React.useRef(new Set<string>());
-  const revealedIds = newCandidates.filter((c) => revealsFor(c)).map((c) => c.id).join(",");
-  React.useEffect(() => {
-    for (const id of revealedIds ? revealedIds.split(",") : []) {
-      if (loggedReveals.current.has(id)) continue;
-      loggedReveals.current.add(id);
-      actions.recordPiiReveal(id);
-    }
-  }, [revealedIds, actions]);
   return <Card className="mb-6" id="campaign-sourcing">
     <CardBody className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
