@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { SUPABASE_ANON_KEY, SUPABASE_COOKIE_OPTIONS, SUPABASE_URL, supabaseEnabled, ALLOWED_EMAIL_DOMAIN, isProduction, demoLoginEnabled, DEMO_COOKIE_NAME } from "@/lib/supabase/config";
 import { verifyDemoTokenAtEdge } from "@/lib/demo-auth-edge";
+import { newNonce, pageContentSecurityPolicy } from "@/lib/csp";
 
 type CookieToSet = { name: string; value: string; options?: CookieOptions };
 
@@ -36,7 +37,7 @@ function isPublicServiceApi(path: string): boolean {
  * Supabase session and redirects unauthenticated users to /login (Microsoft SSO).
  * /login and /auth/* stay public.
  */
-export async function proxy(req: NextRequest) {
+async function gate(req: NextRequest) {
   const requestPath = req.nextUrl.pathname;
   const apiRequest = requestPath === "/api" || requestPath.startsWith("/api/");
   if (!supabaseEnabled) {
@@ -47,14 +48,14 @@ export async function proxy(req: NextRequest) {
     // public, or liveness contract. This is the same ownership boundary APIs had
     // before they were added to the matcher for live-session domain enforcement.
     if (apiRequest) {
-      if (!demoLoginEnabled || isPublicServiceApi(requestPath)) return NextResponse.next();
+      if (!demoLoginEnabled || isPublicServiceApi(requestPath)) return NextResponse.next({ request: req });
       if (!validDemoSession) {
         return NextResponse.json(
           { ok: false, reason: "Sign in to use this demo API." },
           { status: 401 },
         );
       }
-      return NextResponse.next();
+      return NextResponse.next({ request: req });
     }
     // Fail CLOSED in production. With no Supabase env the app would run in open
     // DEMO mode (no login gate, every caller treated as admin) — never acceptable
@@ -91,13 +92,13 @@ export async function proxy(req: NextRequest) {
       }
     }
     // Non-production local dev, or a signed-in demo session: serve the app.
-    return NextResponse.next();
+    return NextResponse.next({ request: req });
   }
 
   // Without a domain allow-list the gate has nothing to enforce on an API call:
   // the handler authenticates (and refreshes the session) itself, so skip the
   // extra GoTrue round trip here.
-  if (apiRequest && !ALLOWED_EMAIL_DOMAIN) return NextResponse.next();
+  if (apiRequest && !ALLOWED_EMAIL_DOMAIN) return NextResponse.next({ request: req });
 
   let res = NextResponse.next({ request: req });
 
@@ -156,6 +157,26 @@ export async function proxy(req: NextRequest) {
     return NextResponse.redirect(url);
   }
 
+  return res;
+}
+
+/**
+ * Pages get a Content Security Policy with a fresh nonce (src/lib/csp.ts).
+ * The policy also travels on the request, where Next.js reads the nonce and
+ * stamps it on its own scripts. API answers keep next.config's strict policy.
+ */
+export async function proxy(req: NextRequest) {
+  const path = req.nextUrl.pathname;
+  if (path === "/api" || path.startsWith("/api/")) return gate(req);
+  const policy = pageContentSecurityPolicy(newNonce(), {
+    development: process.env.NODE_ENV === "development",
+    https: (process.env.NEXT_PUBLIC_APP_URL ?? "").startsWith("https://"),
+  });
+  // Set on the incoming request before the gate runs, so every
+  // NextResponse.next({ request: req }) forwards it to the renderer.
+  req.headers.set("content-security-policy", policy);
+  const res = await gate(req);
+  res.headers.set("Content-Security-Policy", policy);
   return res;
 }
 

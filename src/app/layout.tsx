@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { connection } from "next/server";
 import "@/styles/globals.css";
 import { Providers } from "@/components/app/providers";
 import { AppShell } from "@/components/app/app-shell";
@@ -19,7 +20,10 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // Every page renders per request: the proxy's CSP nonce (src/lib/csp.ts)
+  // must reach Next's scripts, and a prerendered page would carry none.
+  await connection();
   return (
     // Browser extensions (e.g. LanguageTool, Grammarly) add attributes to <html>
     // before React hydrates; ignore attribute mismatches on this element only.

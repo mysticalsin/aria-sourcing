@@ -33,6 +33,7 @@ test("stored candidate payloads keep a valid photo and drop a planted one", () =
 });
 
 test("the CSP allows exactly the photo host the validator accepts", () => {
-  const config = readFileSync(new URL("../next.config.mjs", import.meta.url), "utf8");
-  assert.match(config, /"img-src 'self' data: blob: https:\/\/media\.licdn\.com"/);
+  // Page CSP: src/lib/csp.ts (a nonce per request, set by src/proxy.ts).
+  const csp = readFileSync(new URL("../src/lib/csp.ts", import.meta.url), "utf8");
+  assert.match(csp, /"img-src 'self' data: blob: https:\/\/media\.licdn\.com"/);
 });

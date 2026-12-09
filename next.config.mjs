@@ -43,41 +43,18 @@ const nextConfig = {
     ];
   },
   async headers() {
-    // Security headers for a console that renders candidate PII.
+    // Security headers for a console that renders candidate PII. Pages get
+    // their Content-Security-Policy from src/proxy.ts (a nonce per request,
+    // src/lib/csp.ts); API answers (JSON, files) get one that allows nothing.
     const isProd = process.env.NODE_ENV === "production";
     const localHttpApp = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(process.env.NEXT_PUBLIC_APP_URL ?? "");
-    // 'unsafe-eval' is only needed by Next's dev/HMR runtime; drop it in prod.
-    // 'unsafe-inline' is kept because Next injects inline hydration scripts
-    // (and Recharts inline styles) without a nonce in this app.
-    const scriptSrc = isProd
-      ? "script-src 'self' 'unsafe-inline'"
-      : "script-src 'self' 'unsafe-inline' 'unsafe-eval'";
-    // Bind browser egress to the configured backend, including custom local ports.
-    const connectSrc = [
-      "connect-src 'self' blob:",
-      ...supabaseConnectSources(process.env.NEXT_PUBLIC_SUPABASE_URL),
-    ].join(" ");
-    const csp = [
-      "default-src 'self'",
-      scriptSrc,
-      "style-src 'self' 'unsafe-inline'",
-      // Sourced candidates' LinkedIn photos (see src/lib/candidate-photo.ts).
-      "img-src 'self' data: blob: https://media.licdn.com",
-      "font-src 'self' data:",
-      // Login hero background video (CloudFront).
-      "media-src 'self' blob: https://d8j0ntlcm91z4.cloudfront.net",
-      // blob: lets three's GLTFLoader fetch each GLB's own embedded textures
-      // (same-origin in-memory data the page itself creates).
-      connectSrc,
-      "frame-ancestors 'none'",
-      "base-uri 'self'",
-      "form-action 'self'",
-    ].join("; ");
+    // Validates NEXT_PUBLIC_SUPABASE_URL at build time (a credential-free origin).
+    supabaseConnectSources(process.env.NEXT_PUBLIC_SUPABASE_URL);
+    const apiCsp = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
     return [
       {
         source: "/:path*",
         headers: [
-          { key: "Content-Security-Policy", value: csp },
           { key: "X-Frame-Options", value: "DENY" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
@@ -86,6 +63,10 @@ const nextConfig = {
             ? [{ key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" }]
             : []),
         ],
+      },
+      {
+        source: "/api/:path*",
+        headers: [{ key: "Content-Security-Policy", value: apiCsp }],
       },
       {
         source: "/unsubscribe/:path*",
