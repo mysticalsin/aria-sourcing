@@ -266,7 +266,7 @@ function request(
     headers: {
       "content-type": contentType,
       origin,
-      "x-real-ip": `192.0.2.${++requestSequence}`,
+      "x-forwarded-for": `192.0.2.${++requestSequence}`,
       "x-request-id": crypto.randomUUID(),
       "idempotency-key": idempotencyKey,
     },

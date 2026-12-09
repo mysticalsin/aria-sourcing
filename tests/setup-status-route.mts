@@ -25,7 +25,7 @@ mock.module(url("src/lib/supabase/server.ts"), { namedExports: {
 mock.module(url("src/lib/crypto-secrets.ts"), { namedExports: { secretEncryptionEnabled: () => true } });
 mock.module(url("src/lib/server/readiness.ts"), { namedExports: { readCurrentReadiness: async () => ({ ok: healthy }) } });
 const { GET } = await import("../src/app/api/setup/status/route");
-const request = () => new Request("http://localhost/api/setup/status", { headers: { "x-real-ip": crypto.randomUUID() } });
+const request = () => new Request("http://localhost/api/setup/status", { headers: { "x-forwarded-for": crypto.randomUUID() } });
 
 test("setup checks refuse unauthenticated callers and non-admins before workspace queries", async () => {
   for (const denied of ["anonymous", "member"]) {

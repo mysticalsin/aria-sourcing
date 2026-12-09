@@ -411,7 +411,7 @@ const { eraseFromOdoo } = await import("../src/lib/integrations/odoo/erasure");
 
 const APP = "http://aria.test";
 function request(path: string, init: { method?: string; body?: unknown; origin?: string | null } = {}): NextRequest {
-  const headers = new Headers({ host: "aria.test", "x-real-ip": crypto.randomUUID() });
+  const headers = new Headers({ host: "aria.test", "x-forwarded-for": crypto.randomUUID() });
   if (init.origin !== null) headers.set("origin", init.origin ?? APP);
   if (init.body !== undefined) headers.set("content-type", "application/json");
   return new NextRequest(`${APP}${path}`, {

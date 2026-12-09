@@ -73,11 +73,17 @@ export async function POST(req: NextRequest) {
   // send route's seat check.
   const { data: seat, error: seatErr } = await supabase
     .from("agent_seats")
-    .select("id")
+    .select("id, operator_email")
     .eq("id", seatId)
     .maybeSingle();
   if (seatErr || !seat) {
     return NextResponse.json({ ok: false, error: "Seat not found in your workspace." }, { status: 403 });
+  }
+  // The send route trusts domain_verified for this seat's own address: only the
+  // domain it actually sends from may set it (not any domain the caller names).
+  const seatDomain = String((seat as { operator_email?: string | null }).operator_email ?? "").split("@").pop()?.trim().toLowerCase() ?? "";
+  if (!seatDomain || seatDomain !== domain.trim().toLowerCase().replace(/\.$/, "")) {
+    return NextResponse.json({ ok: false, error: "The domain must be the seat's sending domain." }, { status: 400 });
   }
 
   const verified = await domainVerified(domain);

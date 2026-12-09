@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { redirectOrigin } from "@/lib/server/public-url";
 import { getServerSupabase } from "@/lib/supabase/server";
 
 /** Normalize an OAuth continuation to an unambiguous path on this origin.
@@ -44,9 +45,10 @@ export function oauthErrorMessage(params: URLSearchParams): string | null {
 /** OAuth redirect target. Exchanges the Microsoft auth code for a session cookie. */
 export async function GET(req: NextRequest) {
   const url = new URL(req.url);
+  const origin = redirectOrigin(req.url);
   const providerError = oauthErrorMessage(url.searchParams);
   if (providerError) {
-    const fail = new URL("/login", url.origin);
+    const fail = new URL("/login", origin);
     fail.searchParams.set("error", providerError);
     return NextResponse.redirect(fail);
   }
@@ -54,17 +56,17 @@ export async function GET(req: NextRequest) {
   // Only allow same-origin relative paths — never an absolute or protocol-relative
   // URL (open-redirect guard).
   const rawRedirect = url.searchParams.get("redirect") || "/";
-  const redirect = sameOriginRedirect(rawRedirect, url.origin);
+  const redirect = sameOriginRedirect(rawRedirect, origin);
   const supabase = await getServerSupabase();
 
   if (code && supabase) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (error) {
-      const fail = new URL("/login", url.origin);
+      const fail = new URL("/login", origin);
       fail.searchParams.set("error", "Sign-in failed. Please try again.");
       return NextResponse.redirect(fail);
     }
   }
 
-  return NextResponse.redirect(new URL(redirect, url.origin));
+  return NextResponse.redirect(new URL(redirect, origin));
 }

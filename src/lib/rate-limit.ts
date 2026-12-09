@@ -62,15 +62,19 @@ const store: RateLimitStore =
  * Build a stable rate-limit key from the request IP, a logical scope, and an
  * optional user id.
  *
- * IP resolution is spoof-resistant: prefer `x-real-ip` (set by Vercel / most
- * proxies to the TRUE client IP and not client-appendable), then the LAST hop of
+ * IP resolution is spoof-resistant: `x-real-ip` only when TRUST_X_REAL_IP=true
+ * (the proxy in front overwrites it with the true client IP), then the LAST hop of
  * `x-forwarded-for` (appended by the closest trusted proxy — the leftmost entry is
  * attacker-controlled and must never be trusted), then a constant so unidentifiable
  * callers share one bucket rather than minting unlimited buckets. `scope` isolates
  * limits per endpoint; `userId` (when known) ties the limit to the principal.
  */
 export function rateLimitKey(req: Request, scope: string, userId?: string | null): string {
-  const realIp = req.headers.get("x-real-ip")?.trim();
+  // X-Real-IP is a plain request header: a client reaching the app directly, or
+  // through a proxy that forwards it untouched, can put any value there and pick
+  // its own bucket. Honour it only when the operator says the proxy in front
+  // overwrites it (TRUST_X_REAL_IP=true, e.g. the TLS edge of docker/edge).
+  const realIp = process.env.TRUST_X_REAL_IP === "true" ? req.headers.get("x-real-ip")?.trim() : undefined;
   const forwarded = req.headers.get("x-forwarded-for");
   const hops = forwarded ? forwarded.split(",").map((s) => s.trim()).filter(Boolean) : [];
   const ip = realIp || clientHop(hops, trustedProxyHops()) || "unknown";

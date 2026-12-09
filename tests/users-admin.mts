@@ -56,10 +56,10 @@ const server = await import("../src/lib/users/server");
 const post = (path: string, body: unknown, origin = "http://localhost") =>
   new NextRequest(`http://localhost${path}`, {
     method: "POST",
-    headers: { "content-type": "application/json", origin, "x-real-ip": crypto.randomUUID() },
+    headers: { "content-type": "application/json", origin, "x-forwarded-for": crypto.randomUUID() },
     body: JSON.stringify(body),
   });
-const get = (path: string) => new NextRequest(`http://localhost${path}`, { headers: { "x-real-ip": crypto.randomUUID() } });
+const get = (path: string) => new NextRequest(`http://localhost${path}`, { headers: { "x-forwarded-for": crypto.randomUUID() } });
 
 async function createUser(email: string, extra: Record<string, unknown> = {}) {
   const res = await usersRoute.POST(post("/api/admin/users", { action: "create", email, name: "", role: "member", quotaUsd: 10, ...extra }));

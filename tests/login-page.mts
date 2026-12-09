@@ -20,7 +20,15 @@ const sidebar =
 ok("login has no dead hash navigation", !login.includes('href="#"'));
 ok("login removes the unbacked public navigation list", !login.includes("NAV_LINKS"));
 ok("login loads no third-party background video", !login.includes("<video") && !/https?:\/\//.test(login));
-ok("login keeps redirects same-origin", /const safeRedirect/.test(login) && login.includes('!r.startsWith("/\\\\")'));
+ok("login keeps redirects same-origin", /const safeRedirect = \(r: string\) => sameOriginPath\(r, window\.location\.origin\)/.test(login));
+{
+  const { sameOriginPath } = await import("../src/lib/safe-redirect");
+  const origin = "https://aria.example.com";
+  ok("a same-origin path is kept with its query and hash", sameOriginPath("/campaigns/1?tab=a#x", origin) === "/campaigns/1?tab=a#x");
+  for (const hostile of ["//evil.example", "/\\evil.example", "/\t/evil.example", "/\n/evil.example", "/\\/evil.example", "https://evil.example", "javascript:alert(1)", ""]) {
+    ok(`an off-origin redirect falls back to / (${JSON.stringify(hostile)})`, sameOriginPath(hostile, origin) === "/");
+  }
+}
 ok("login form has the controlled id", login.includes('id="login-email-form"'));
 ok("login fields carry visible labels", login.includes('label="Username or email"') && login.includes('label="Password"'));
 ok("login errors are announced", (login.match(/role="alert"/g) ?? []).length >= 2);

@@ -17,12 +17,10 @@ import { BrowserWarning } from "@/components/app/browser-warning";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { sameOriginPath } from "@/lib/safe-redirect";
 
-/** Only allow same-origin path redirects (blocks open-redirect to external sites).
- *  Rejects protocol-relative `//host` and the backslash bypass `/\host` (browsers
- *  normalise `\` to `/`, turning it into a protocol-relative external redirect). */
-const safeRedirect = (r: string) =>
-  r.startsWith("/") && !r.startsWith("//") && !r.startsWith("/\\") ? r : "/";
+/** Same-origin path redirects only (src/lib/safe-redirect.ts). */
+const safeRedirect = (r: string) => sameOriginPath(r, window.location.origin);
 
 /** The approval rule, shown as the real sequence it is. The human step is the
  *  only accented element on the page. */

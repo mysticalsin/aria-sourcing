@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { redirectOrigin } from "@/lib/server/public-url";
 import { checkRateLimit, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { hashEmailUnsubscribeToken, isEmailUnsubscribeToken } from "@/lib/email-unsubscribe";
@@ -18,7 +19,7 @@ function genericSuccess() {
 /** A browser visit shows the confirmation page. GET never changes preferences. */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  const url = new URL(`/unsubscribe/${encodeURIComponent(token)}`, req.url);
+  const url = new URL(`/unsubscribe/${encodeURIComponent(token)}`, redirectOrigin(req.url));
   const response = NextResponse.redirect(url, 303);
   for (const [key, value] of Object.entries(NO_STORE_HEADERS)) response.headers.set(key, value);
   return response;

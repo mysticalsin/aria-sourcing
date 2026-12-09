@@ -28,6 +28,12 @@ export async function POST(req: Request) {
   if (isProduction && !demoLoginEnabled) {
     return NextResponse.json({ ok: false, error: "Disabled in production." }, { status: 404 });
   }
+  // With a real backend the shortcut signs anyone in as the seeded admin. A
+  // build flag alone must not do that to an instance holding real data: the
+  // operator also states, at run time, that the data is synthetic.
+  if (isProduction && supabaseEnabled && process.env.ARIA_SYNTHETIC_DATA_ONLY !== "true") {
+    return NextResponse.json({ ok: false, error: "Disabled in production." }, { status: 404 });
+  }
 
   // Throttle credential attempts per client IP (5/min) before any password check.
   const limit = checkRateLimit(rateLimitKey(req, "demo-login"), { windowMs: 60_000, max: 5 });

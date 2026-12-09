@@ -74,14 +74,20 @@ try {
   });
   ok("key uses the LAST x-forwarded-for hop (not the spoofable first) + scope + user", rateLimitKey(fwd, "scope", "u1") === "scope:10.0.0.1:u1");
 
-  /* x-real-ip (platform-trusted, not client-appendable) wins over x-forwarded-for. */
+  /* x-real-ip is a client-settable header: ignored unless the operator says the
+     proxy in front overwrites it (TRUST_X_REAL_IP=true). */
   const bothIp = new Request("http://localhost/api/x", {
     headers: { "x-real-ip": "5.5.5.5", "x-forwarded-for": "9.9.9.9, 10.0.0.1" },
   });
-  ok("key prefers x-real-ip over x-forwarded-for (anti-spoof)", rateLimitKey(bothIp, "scope", "u1") === "scope:5.5.5.5:u1");
-
   const realIp = new Request("http://localhost/api/x", { headers: { "x-real-ip": "5.5.5.5" } });
-  ok("key falls back to x-real-ip and 'anon' when user is absent", rateLimitKey(realIp, "scope") === "scope:5.5.5.5:anon");
+  const previousTrust = process.env.TRUST_X_REAL_IP;
+  delete process.env.TRUST_X_REAL_IP;
+  ok("by default a client's own x-real-ip is ignored (no bucket of its choosing)", rateLimitKey(bothIp, "scope", "u1") === "scope:10.0.0.1:u1");
+  ok("by default x-real-ip alone gives the shared 'unknown' bucket", rateLimitKey(realIp, "scope") === "scope:unknown:anon");
+  process.env.TRUST_X_REAL_IP = "true";
+  ok("TRUST_X_REAL_IP=true prefers x-real-ip over x-forwarded-for", rateLimitKey(bothIp, "scope", "u1") === "scope:5.5.5.5:u1");
+  ok("TRUST_X_REAL_IP=true falls back to x-real-ip and 'anon' when user is absent", rateLimitKey(realIp, "scope") === "scope:5.5.5.5:anon");
+  if (previousTrust === undefined) delete process.env.TRUST_X_REAL_IP; else process.env.TRUST_X_REAL_IP = previousTrust;
 
   const noIp = new Request("http://localhost/api/x");
   ok("key falls back to 'unknown' IP so unidentified callers share one bucket", rateLimitKey(noIp, "scope") === "scope:unknown:anon");

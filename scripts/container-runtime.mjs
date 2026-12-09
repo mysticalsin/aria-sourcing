@@ -8,8 +8,42 @@ function validKey(key) {
   return typeof key === "string" && Buffer.from(key, "base64").length === 32 && Buffer.from(key, "base64").toString("base64") === key;
 }
 
+function isLoopbackHttp(value) {
+  try {
+    const url = new URL(value ?? "");
+    return url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname);
+  } catch { return false; }
+}
+
+/** The public Supabase sample keys (issuer "supabase-demo") and the local
+ * compose samples: anyone can sign service-role tokens with them. */
+function sampleSecretNames(env) {
+  const names = [];
+  for (const name of ["NEXT_PUBLIC_SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"]) {
+    const payload = (env[name] ?? "").split(".")[1];
+    if (!payload) continue;
+    try { if (JSON.parse(Buffer.from(payload, "base64url").toString("utf8")).iss === "supabase-demo") names.push(name); }
+    catch { /* not a JWT: not the sample */ }
+  }
+  for (const name of ["AGENT_RUNNER_SECRET", "CRON_SECRET", "DEMO_SESSION_SECRET"]) {
+    if ((env[name] ?? "").startsWith("local_")) names.push(name);
+  }
+  return names;
+}
+
+/** Off localhost the app refuses to start with the local demo's public
+ * secrets or demo switches, whatever compose file or platform launched it.
+ * @param {Record<string, string | undefined>} [env] */
+export function assertDeployableSecrets(env = process.env) {
+  if (isLoopbackHttp(env.NEXT_PUBLIC_APP_URL)) return;
+  const samples = sampleSecretNames(env);
+  if (samples.length) throw new Error(`Public sample secrets in use outside localhost (${samples.join(", ")}); generate real ones (DEPLOYMENT.md).`);
+  if (env.ARIA_LOCAL_DEMO === "true") throw new Error("ARIA_LOCAL_DEMO=true is for the loopback demo only.");
+}
+
 export function configureContainerRuntime({ env = process.env, configDirectory = "/app/config", metadataPath = "/app/build-metadata.json", development = false } = {}) {
   if (!development) {
+    assertDeployableSecrets(env);
     const metadata = JSON.parse(readFileSync(metadataPath, "utf8"));
   for (const [name, value] of Object.entries(metadata.environment)) {
     if (env[name] && env[name] !== value) throw new Error(`Image identity mismatch for ${name}; rebuild the image.`);

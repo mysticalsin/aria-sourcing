@@ -19,3 +19,23 @@ export function oauthRedirectUri(provider: "google" | "microsoft", env: Record<s
   const explicit = (provider === "google" ? env.GOOGLE_REDIRECT_URI : env.MICROSOFT_REDIRECT_URI)?.trim();
   return explicit || `${publicAppUrl(env)}/auth/${provider}/callback`;
 }
+
+/**
+ * The origin to build redirects on in a route handler. Never req.url alone:
+ * behind the container's standalone server it carries the listen address
+ * (http://0.0.0.0:3000), not the address people reach the app at, so a
+ * redirect built on it lands nowhere. The configured public URL wins; the
+ * request's origin is the fallback when none is configured (`next dev`).
+ */
+export function redirectOrigin(requestUrl: string, env: Record<string, string | undefined> = process.env): string {
+  const configured = (env.NEXT_PUBLIC_APP_URL ?? "").trim();
+  if (configured) {
+    try {
+      const url = new URL(configured);
+      if (url.protocol === "https:" || url.protocol === "http:") return url.origin;
+    } catch {
+      /* fall through to the request's origin */
+    }
+  }
+  return new URL(requestUrl).origin;
+}

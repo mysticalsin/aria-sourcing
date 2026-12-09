@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { PHOTO_MAX_BYTES } from "@/lib/account/model";
 import { AccountError, removePhoto, requireAccount, setPhoto } from "@/lib/account/server";
+import { readBoundedBytes } from "@/lib/api/validate";
 
 /* My profile photo: PUT the image bytes (the page has already cropped and
  * resized it to a 256 px square), DELETE to remove it. The type is read from
@@ -21,10 +22,15 @@ function failure(err: unknown) {
 export async function PUT(req: NextRequest) {
   const auth = await requireAccount(req, { mutation: true, scope: "account-photo", perMinute: 20 });
   if (!auth.ok) return auth.response;
-  const declared = Number(req.headers.get("content-length") ?? "0");
-  if (declared > PHOTO_MAX_BYTES) return json({ ok: false, error: "The photo is too large." }, 413);
+  // Streamed and cut off at the cap, so a chunked upload without a
+  // Content-Length cannot make the server buffer an unbounded body.
+  let bytes: Uint8Array;
   try {
-    const bytes = new Uint8Array(await req.arrayBuffer());
+    bytes = await readBoundedBytes(req, PHOTO_MAX_BYTES);
+  } catch {
+    return json({ ok: false, error: "The photo is too large." }, 413);
+  }
+  try {
     const version = await setPhoto(auth.ctx, bytes);
     return json({ ok: true, photoVersion: version });
   } catch (err) {

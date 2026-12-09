@@ -78,7 +78,7 @@ function pendingRequest(campaignId = "campaign-1") {
       method: "GET",
       headers: {
         "x-request-id": `pending-${++sequence}`,
-        "x-real-ip": `203.0.113.${sequence}`,
+        "x-forwarded-for": `203.0.113.${sequence}`,
       },
     },
   );
@@ -123,7 +123,7 @@ function request(
       "idempotency-key":
         options.idempotencyKey ?? "55555555-5555-4555-8555-555555555555",
       "x-request-id": `feedback-${++sequence}`,
-      "x-real-ip": `198.51.100.${sequence}`,
+      "x-forwarded-for": `198.51.100.${sequence}`,
     },
     body: JSON.stringify(body),
   });

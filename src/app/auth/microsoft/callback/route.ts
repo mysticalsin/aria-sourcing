@@ -3,7 +3,7 @@ import { getServerSupabase, getServiceSupabase, requireAdmin } from "@/lib/supab
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { encryptSecret, encryptionRequiredButMissing } from "@/lib/crypto-secrets";
 import { PUBLIC_DEMO_DRY_RUN_DETAIL, publicDemoSideEffectsDisabled } from "@/lib/server/demo-side-effects";
-import { oauthRedirectUri } from "@/lib/server/public-url";
+import { oauthRedirectUri, redirectOrigin } from "@/lib/server/public-url";
 
 /**
  * Microsoft OAuth callback for Microsoft Graph seat connection.
@@ -194,14 +194,14 @@ function clearOAuthCookies(res: NextResponse): void {
 
 function redirectError(req: NextRequest, message: string) {
   const encoded = encodeURIComponent(message);
-  const res = NextResponse.redirect(new URL(`/settings?tab=fleet&oauth=error&message=${encoded}`, req.url));
+  const res = NextResponse.redirect(new URL(`/settings?tab=fleet&oauth=error&message=${encoded}`, redirectOrigin(req.url)));
   clearOAuthCookies(res);
   return res;
 }
 
 function redirectSuccess(req: NextRequest, message: string) {
   const encoded = encodeURIComponent(message);
-  const res = NextResponse.redirect(new URL(`/settings?tab=fleet&oauth=success&message=${encoded}`, req.url));
+  const res = NextResponse.redirect(new URL(`/settings?tab=fleet&oauth=success&message=${encoded}`, redirectOrigin(req.url)));
   clearOAuthCookies(res);
   return res;
 }

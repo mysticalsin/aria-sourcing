@@ -29,7 +29,7 @@ mock.module(url("src/lib/sourcing/unified-run.ts"), { namedExports: {
 mock.module(url("src/lib/sourcing/github.ts"), { namedExports: { searchGithubUsers: () => {} } });
 const { POST } = await import("../src/app/api/source/campaign/route");
 const request = (body: object, origin = "http://localhost") => new NextRequest("http://localhost/api/source/campaign", {
-  method: "POST", headers: { "content-type": "application/json", origin, "x-real-ip": crypto.randomUUID() }, body: JSON.stringify(body),
+  method: "POST", headers: { "content-type": "application/json", origin, "x-forwarded-for": crypto.randomUUID() }, body: JSON.stringify(body),
 });
 const start = () => ({ action: "start", campaignId: campaign.id, requestKey: crypto.randomUUID(), sources: [{ source: "GitHub", query: campaign.jobAnalysis.requiredSkills[0], limit: 3 }] });
 

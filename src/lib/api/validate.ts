@@ -9,6 +9,12 @@ import { ZodSchema, ZodError } from "zod";
  * JSON parse.
  */
 export async function readBoundedBody(req: NextRequest, maxBytes: number): Promise<string> {
+  return new TextDecoder().decode(await readBoundedBytes(req, maxBytes));
+}
+
+/** The raw bytes of a request body, bounded like readBoundedBody: a chunked
+ * upload with no Content-Length is cut off at the cap, never buffered whole. */
+export async function readBoundedBytes(req: NextRequest, maxBytes: number): Promise<Uint8Array> {
   const declaredLength = req.headers.get("content-length")?.trim() ?? "";
   if (/^\d+$/.test(declaredLength) && Number(declaredLength) > maxBytes) {
     throw new Error("payload_too_large");
@@ -34,7 +40,7 @@ export async function readBoundedBody(req: NextRequest, maxBytes: number): Promi
     buf.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return new TextDecoder().decode(buf);
+  return buf;
 }
 
 /**

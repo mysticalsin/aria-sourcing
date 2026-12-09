@@ -82,7 +82,7 @@ function request(body: unknown, options: {
   const headers = new Headers({
     "content-type": options.contentType ?? "application/json",
     "x-request-id": "candidate-erasure-http-1",
-    "x-real-ip": "127.0.0.1",
+    "x-forwarded-for": "127.0.0.1",
   });
   if (options.origin !== null) headers.set("origin", options.origin ?? "http://localhost");
   if (options.idempotencyKey !== null) {
@@ -102,7 +102,7 @@ function patchRequest(body: unknown, origin = "http://localhost") {
       "content-type": "application/json",
       origin,
       "x-request-id": "candidate-erasure-patch-1",
-      "x-real-ip": "127.0.0.1",
+      "x-forwarded-for": "127.0.0.1",
     },
     body: JSON.stringify(body),
   });
@@ -115,7 +115,7 @@ function queueRequest() {
       "content-type": "application/json",
       origin: "http://localhost",
       "x-request-id": "candidate-erasure-queue-1",
-      "x-real-ip": "127.0.0.1",
+      "x-forwarded-for": "127.0.0.1",
     },
     body: JSON.stringify({ action: "list" }),
   });

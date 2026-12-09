@@ -89,3 +89,11 @@ production-readiness/e2e-*/
 
 # Local Odoo dev API key (docker/odoo/setup.sh). Never commit.
 docker/odoo/.odoo-api-key
+
+# Machine-local notes, credentials and downloads (never committed)
+*.local.*
+.demo-downloads/
+
+# Deployment environment files hold every secret (DEPLOYMENT.md). Only the
+# templates are tracked.
+!.env*.example

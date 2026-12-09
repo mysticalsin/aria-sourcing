@@ -53,7 +53,7 @@ const photoReadRoute = await import("../src/app/api/account/photo/[userId]/route
 const passwordRoute = await import("../src/app/api/account/password/route");
 const model = await import("../src/lib/account/model");
 
-const ip = () => ({ "x-real-ip": crypto.randomUUID() });
+const ip = () => ({ "x-forwarded-for": crypto.randomUUID() });
 const get = (path: string) => new NextRequest(`http://localhost${path}`, { headers: ip() });
 const write = (path: string, method: string, body: BodyInit | null, headers: Record<string, string> = {}, origin = "http://localhost") =>
   new NextRequest(`http://localhost${path}`, { method, headers: { origin, ...ip(), ...headers }, body });

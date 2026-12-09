@@ -98,7 +98,7 @@ test("addresses: https or localhost only", () => {
 
 test("the route sets the host the browser used and refuses another one", async () => {
   const request = (path: string, headers: Record<string, string> = {}) =>
-    new NextRequest(`http://localhost:3010${path}`, { headers: { host: "localhost:3010", "x-real-ip": crypto.randomUUID(), ...headers } });
+    new NextRequest(`http://localhost:3010${path}`, { headers: { host: "localhost:3010", "x-forwarded-for": crypto.randomUUID(), ...headers } });
   const ok = await GET(request("/api/extension/download"));
   assert.equal(ok.status, 200);
   assert.equal(ok.headers.get("content-type"), "application/zip");

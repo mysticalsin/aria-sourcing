@@ -290,9 +290,14 @@ async function handlePost(req: NextRequest, correlationId: string) {
   // (the default seed enables Anthropic before any key is saved). The same
   // fallback applies once the Claude spend cap is reached.
   const resolvedCloud = resolveAiProvider(initial.value.aiSettings, "sourcing");
+  // aiSettings lives in workspace_state, which any member may write. A "local"
+  // provider makes the server POST to the base URL stored there, so only a
+  // caller with provider authority may run it; anyone else gets the
+  // deterministic path (cloud providers have fixed endpoints).
+  const mayUseLocalProvider = can(role as Role, "manage_providers");
   const cloudConfig =
     resolvedCloud &&
-    (resolvedCloud.provider === "local" || resolvedCloud.apiKeyId) &&
+    ((resolvedCloud.provider === "local" && mayUseLocalProvider) || (resolvedCloud.provider !== "local" && resolvedCloud.apiKeyId)) &&
     (resolvedCloud.provider !== "anthropic" || (await aiSpendGate({ userId: user.id, workspaceId })).ok)
       ? resolvedCloud
       : null;

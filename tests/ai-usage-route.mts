@@ -19,7 +19,7 @@ mock.module(url("src/lib/supabase/server.ts"), {
 });
 const { recordAiUsage, resetAiUsageForTests } = await import("../src/lib/ai/usage");
 const { GET } = await import("../src/app/api/ai/usage/route");
-const request = () => new NextRequest("http://localhost/api/ai/usage", { headers: { "x-real-ip": crypto.randomUUID() } });
+const request = () => new NextRequest("http://localhost/api/ai/usage", { headers: { "x-forwarded-for": crypto.randomUUID() } });
 
 test("AI usage is refused to anonymous callers and non-admins", async () => {
   for (const denied of ["anonymous", "member"]) {
