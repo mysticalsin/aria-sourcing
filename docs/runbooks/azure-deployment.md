@@ -103,10 +103,11 @@ Useful:
 - Liveness: `GET /api/health` (no dependency). Readiness and startup:
   `GET /api/ready` (database, outbound queue, migration ledger, auth; 3 s per
   check; 503 until ready; rate-limited at 120 calls a minute per source).
-- **Run the `app` at one replica for now.** Rate limits, the AI spend ledger
-  and the agent tick lock are per process. Two replicas would double the
-  caps and could run two autopilot ticks at once. Moving them to Postgres is
-  the step before scaling out.
+- **Run the `app` at one replica for now.** Rate limits are shared in
+  Postgres (migration 0016), but the AI spend ledger and the agent tick lock
+  are still per process: two replicas would double the AI caps and could run
+  two autopilot ticks at once. Moving them to Postgres is the step before
+  scaling out.
 - `agents`: exactly one replica, no ingress.
 - `/api/linkedin/stream` is a server-sent-events stream (closes after 5
   minutes, the browser reconnects). The ingress must not buffer responses;

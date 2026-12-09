@@ -206,6 +206,16 @@ jobs:
           curl -s -o /dev/null -D - -X OPTIONS http://localhost:54400/rest/v1/workspaces -H 'Origin: https://evil.example' \
             -H 'Access-Control-Request-Method: GET' | tr -d '\r' | grep -qix 'access-control-allow-origin: http://localhost:3200'
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:3200/api/auth/demo-login)" = 404
+          # Pages: a nonce per request, no inline script allowed.
+          csp="$(curl -s -o /dev/null -D - http://localhost:3200/login | tr -d '\r' | grep -i '^content-security-policy:')"
+          echo "$csp" | grep -q "script-src 'self' 'nonce-"
+          if echo "$csp" | grep -q "script-src[^;]*unsafe-inline"; then echo "::error::inline scripts allowed"; exit 1; fi
+          # The server signs in and the session cookie is httpOnly.
+          curl -s -o /dev/null -D - -X POST http://localhost:3200/api/auth/password -H 'Content-Type: application/json' \
+            -H 'Origin: http://localhost:3200' --data-binary "$body" | tr -d '\r' | grep -i '^set-cookie: sb-auth-token' | grep -qi 'httponly'
+          # Rate limits are recorded in the shared store.
+          test "$(docker compose -f docker-compose.prod.yml --env-file "$RUNNER_TEMP/prod.env" exec -T db \
+            psql -U supabase_admin -d postgres -Atc 'select count(*) > 0 from public.rate_limit_hits')" = t
       - name: A second start is idempotent and leaves the admin alone
         run: |
           docker compose -f docker-compose.prod.yml --env-file "$RUNNER_TEMP/prod.env" up -d --wait --wait-timeout 600

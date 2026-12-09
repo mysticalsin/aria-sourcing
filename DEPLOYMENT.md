@@ -49,7 +49,9 @@ images.
 - Docker Engine 25+ and Compose 2.24+.
 - Two HTTPS origins: one for the app (`ARIA_APP_URL`, for example
   `https://aria.example.com`) and one for the API gateway (`ARIA_API_URL`, for
-  example `https://api.aria.example.com`). Browsers call both.
+  example `https://api.aria.example.com`). Page scripts only call the app
+  origin. Browsers navigate to the API origin for Microsoft sign-in only. The
+  app reaches the API inside the network.
 - Outbound HTTPS from the app container to the providers it uses (Anthropic,
   GitHub, the OAuth mail providers).
 
@@ -232,25 +234,47 @@ The stack enforces the following:
 - **Gateway.** It accepts only the anon and service keys. It routes only
   `/auth/v1` and `/rest/v1`, and answers 404 to everything else. CORS allows
   only `ARIA_APP_URL`. The Caddy admin API is off.
-- **Authentication.**
+- **Authentication and session.**
   - Self sign-up is off and the minimum password length is 12.
+  - The server signs users in (`/api/auth/password`; `/auth/azure` for
+    Microsoft). The session is kept in `httpOnly`, `SameSite=Lax` cookies,
+    `Secure` on HTTPS, which page scripts cannot read.
+  - The browser has no Supabase client and no token. It reads and saves
+    through the app's routes (`/api/workspace`, `/api/auth/me`), which run with
+    the caller's session under row-level security. Writes must be same-origin
+    JSON.
   - The demo login, the open demo mode and the local demo switches are absent
     from this stack, and the app refuses them off localhost.
+- **Content Security Policy.**
+  - Each page gets a fresh nonce (`src/proxy.ts`, `src/lib/csp.ts`), and
+    `script-src` allows only nonced scripts (`'strict-dynamic'`). There is no
+    `'unsafe-inline'` or `'unsafe-eval'` for scripts.
+  - `connect-src` is the app origin only.
+  - Pages render per request, so Next.js can stamp its scripts with the nonce.
+  - API answers carry `default-src 'none'`.
+  - Styles keep `'unsafe-inline'`, because React style attributes cannot carry
+    a nonce. CSS cannot run code.
+- **Rate limits.** They are shared by every app instance and survive restarts.
+  Each request is recorded in Postgres (`rate_limit_hit`, migration 0016)
+  under a SHA-256 of the key, so no address or user id is stored in clear. Sign-in is limited
+  per client address and per account. If the database does not answer within
+  2 s, the limit falls back to the instance's memory. It is never open.
+- **Signed webhooks.** `/api/webhooks/email-inbound` and `email-delivery`
+  accept a request once:
+  - `X-Aria-Timestamp` (unix seconds) and `X-Aria-Signature` =
+    hex(HMAC-SHA256(secret, `<timestamp>.<raw body>`));
+  - the timestamp must be within 5 minutes of the server clock;
+  - the same signature is refused for 10 minutes (shared store);
+  - a retry must be signed again with a new timestamp;
+  - with no secret (`EMAIL_*_WEBHOOK_SECRET`), every request is refused.
 - **Application.**
-  - CSP, `frame-ancestors 'none'`, HSTS, `nosniff` and a strict referrer policy
-    are set.
+  - HSTS, `frame-ancestors 'none'`, `nosniff` and a strict referrer policy are
+    set.
   - Production without Supabase configuration fails closed (503).
   - Row-level security scopes every table to its workspace.
 
-Known limits, accepted for a single-instance deployment:
-
-- **Inline scripts.** The CSP allows `'unsafe-inline'` scripts: Next.js
-  hydration scripts carry no nonce in this app.
-- **Session tokens.** The Supabase session lives in a JavaScript-readable cookie
-  (the `@supabase/ssr` browser client needs it).
-- **Rate limits.** They are kept in memory per app instance. Run one app
-  replica, or add a shared store first.
-- **Email webhooks.** Webhooks are HMAC-signed. They have no timestamp: replay
-  protection relies on provider message ids.
+Scaling out: the AI spend ledger (`app_config` volume) and the autopilot tick
+lock are still per process. Run one `app` replica and one `agents` replica
+until they move to Postgres.
 
 See [SECURITY.md](SECURITY.md) for reporting and invariants.

@@ -39,8 +39,10 @@ In the app (http://localhost:3000):
 - The email arrives (from your seat address, one-click unsubscribe present).
 - `outreach_ledger` row for the candidate flips to `sent`; `rfc_message_id` is
   stamped (so a bounce/complaint webhook can correlate + suppress).
-- If you wire Resend's delivery webhook to `/api/webhooks/email-delivery` with
-  `EMAIL_DELIVERY_WEBHOOK_SECRET`, a hard bounce or complaint auto-suppresses
+- If an adapter relays Resend's delivery events to `/api/webhooks/email-delivery`
+  (ARIA's normalized event shape, signed with `EMAIL_DELIVERY_WEBHOOK_SECRET`:
+  `X-Aria-Timestamp` + `X-Aria-Signature`, see DEPLOYMENT.md "Signed webhooks";
+  Resend's own Svix signature is not accepted directly), a hard bounce or complaint auto-suppresses
   the address (proven: reactivates an expired suppression, replay-idempotent,
   soft→permanent handled).
 
