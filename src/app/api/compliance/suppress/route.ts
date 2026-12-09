@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
   const prodBlock = prodFailClosed();
   if (prodBlock) return prodBlock;
 
-  const rl = checkRateLimit(rateLimitKey(req, "compliance-suppress"), { windowMs: 60_000, max: 30 });
+  const rl = await checkRateLimit(rateLimitKey(req, "compliance-suppress"), { windowMs: 60_000, max: 30 });
   if (!rl.ok) return tooManyRequests(rl.retryAfterSec);
 
   const validated = await validateBody(req, SuppressSchema, { maxBytes: 2_000 });
@@ -121,7 +121,7 @@ export async function DELETE(req: NextRequest) {
   const prodBlock = prodFailClosed();
   if (prodBlock) return prodBlock;
 
-  const rl = checkRateLimit(rateLimitKey(req, "compliance-suppress"), { windowMs: 60_000, max: 30 });
+  const rl = await checkRateLimit(rateLimitKey(req, "compliance-suppress"), { windowMs: 60_000, max: 30 });
   if (!rl.ok) return tooManyRequests(rl.retryAfterSec);
 
   const validated = await validateBody(req, SuppressSchema, { maxBytes: 2_000 });

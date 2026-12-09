@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
   }
 
   // Throttle: this calls out to a third-party API with a shared daily quota.
-  const limit = checkRateLimit(rateLimitKey(req, "dust-test"), { windowMs: 60_000, max: 10 });
+  const limit = await checkRateLimit(rateLimitKey(req, "dust-test"), { windowMs: 60_000, max: 10 });
   if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
 
   const validated = await validateBody(req, DustTestSchema, { maxBytes: 4_000 });

@@ -56,7 +56,7 @@ export async function POST(req: NextRequest) {
   const prodBlock = prodFailClosed();
   if (prodBlock) return prodBlock;
 
-  const rl = checkRateLimit(rateLimitKey(req, "mcp-test"), { windowMs: 60_000, max: 20 });
+  const rl = await checkRateLimit(rateLimitKey(req, "mcp-test"), { windowMs: 60_000, max: 20 });
   if (!rl.ok) return tooManyRequests(rl.retryAfterSec);
 
   let token = "";

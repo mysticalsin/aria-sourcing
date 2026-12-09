@@ -94,7 +94,7 @@ export async function requireBridgeUser(
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, response: json(401, { ok: false, error: "Not authenticated." }) };
 
-  const rl = checkRateLimit(rateLimitKey(req, "linkedin-bridge-user", user.id), { windowMs: 60_000, max: 120 });
+  const rl = await checkRateLimit(rateLimitKey(req, "linkedin-bridge-user", user.id), { windowMs: 60_000, max: 120 });
   if (!rl.ok) return { ok: false, response: tooMany(rl.retryAfterSec) };
 
   const { data: role } = await supabase.rpc("current_profile_role");
@@ -122,7 +122,7 @@ export async function requireBridgeExtension(
   const token = bridgeTokenFromHeader(req.headers.get("authorization"));
   if (!token) return { ok: false, response: json(401, { ok: false, error: "pairing_token_required" }) };
   const tokenHash = hashBridgeToken(token);
-  const rl = checkRateLimit(`linkedin-bridge:${scope}:${tokenHash}`, { windowMs: 60_000, max: maxPerMinute });
+  const rl = await checkRateLimit(`linkedin-bridge:${scope}:${tokenHash}`, { windowMs: 60_000, max: maxPerMinute });
   if (!rl.ok) return { ok: false, response: tooMany(rl.retryAfterSec) };
   const svc = getServiceSupabase();
   if (!svc) return { ok: false, response: json(503, { ok: false, error: "Service client unavailable." }) };

@@ -29,7 +29,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ toke
 export async function POST(req: NextRequest, { params }: { params: Promise<{ token: string }> }) {
   // Cap token-guessing traffic before any DB lookup. Unauthenticated public
   // endpoint, so key on IP only.
-  const limit = checkRateLimit(rateLimitKey(req, "unsubscribe"), { windowMs: 60_000, max: 30 });
+  const limit = await checkRateLimit(rateLimitKey(req, "unsubscribe"), { windowMs: 60_000, max: 30 });
   if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
 
   const { token } = await params;

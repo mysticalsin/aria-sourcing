@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
   }
 
   // Throttle: runs spend the workspace's shared Dust message quota (~100/day/seat).
-  const limit = checkRateLimit(rateLimitKey(req, "dust-run"), { windowMs: 60_000, max: 15 });
+  const limit = await checkRateLimit(rateLimitKey(req, "dust-run"), { windowMs: 60_000, max: 15 });
   if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
 
   const validated = await validateBody(req, DustRunSchema, { maxBytes: 32_000 });

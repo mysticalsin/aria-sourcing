@@ -149,7 +149,7 @@ export async function GET(req: NextRequest) {
   if (!target) return json({ ok: false }, 503);
   const { workspaceId, repository, demo } = target;
 
-  const limit = checkRateLimit(rateLimitKey(req, "careers-public-read"), { windowMs: 60_000, max: 120 });
+  const limit = await checkRateLimit(rateLimitKey(req, "careers-public-read"), { windowMs: 60_000, max: 120 });
   if (!limit.ok) return limitedResponse(limit.retryAfterSec);
 
   if (!repository) return json({ ok: false }, 503);
@@ -172,7 +172,7 @@ export async function POST(req: NextRequest) {
   if (!contentType.startsWith("application/json")) return json({ ok: false }, 415);
   if (!isSameOriginRequest(req)) return json({ ok: false }, 403);
 
-  const limit = checkRateLimit(rateLimitKey(req, "careers-public-submit"), { windowMs: 15 * 60_000, max: 5 });
+  const limit = await checkRateLimit(rateLimitKey(req, "careers-public-submit"), { windowMs: 15 * 60_000, max: 5 });
   if (!limit.ok) return limitedResponse(limit.retryAfterSec);
 
   const validated = await validateBody(req, CareerApplicationSchema, { maxBytes: 16_000 });

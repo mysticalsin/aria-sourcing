@@ -80,7 +80,7 @@ export async function POST(req: NextRequest) {
   const actor = await requireFleetManager(req);
   if (!actor.ok) return actor.response;
 
-  const limit = checkRateLimit(rateLimitKey(req, "fleet-seats-create", actor.userId), { windowMs: 60_000, max: 30 });
+  const limit = await checkRateLimit(rateLimitKey(req, "fleet-seats-create", actor.userId), { windowMs: 60_000, max: 30 });
   if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
 
   const validated = await validateBody(req, CreateSeatSchema, { maxBytes: 8_000 });
@@ -119,7 +119,7 @@ export async function PATCH(req: NextRequest) {
   const actor = await requireFleetManager(req);
   if (!actor.ok) return actor.response;
 
-  const limit = checkRateLimit(rateLimitKey(req, "fleet-seats-update", actor.userId), { windowMs: 60_000, max: 60 });
+  const limit = await checkRateLimit(rateLimitKey(req, "fleet-seats-update", actor.userId), { windowMs: 60_000, max: 60 });
   if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
 
   const validated = await validateBody(req, PatchSeatSchema, { maxBytes: 2_000 });
@@ -150,7 +150,7 @@ export async function DELETE(req: NextRequest) {
   const actor = await requireFleetManager(req);
   if (!actor.ok) return actor.response;
 
-  const limit = checkRateLimit(rateLimitKey(req, "fleet-seats-delete", actor.userId), { windowMs: 60_000, max: 30 });
+  const limit = await checkRateLimit(rateLimitKey(req, "fleet-seats-delete", actor.userId), { windowMs: 60_000, max: 30 });
   if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
 
   const id = new URL(req.url).searchParams.get("id");

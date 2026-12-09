@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
   const auth = await requireAccount(req, { mutation: true });
   if (!auth.ok) return auth.response;
   // Per account, whatever the address: guessing the current password from many IPs gets no more tries.
-  const rl = checkRateLimit(`account-password:${auth.ctx.userId}`, { windowMs: 15 * 60_000, max: 5 });
+  const rl = await checkRateLimit(`account-password:${auth.ctx.userId}`, { windowMs: 15 * 60_000, max: 5 });
   if (!rl.ok) return json({ ok: false, error: "Too many attempts. Wait 15 minutes and try again." }, 429);
   const parsed = await validateBody(req, Body, { maxBytes: 1_000 });
   if (!parsed.ok) return parsed.response;

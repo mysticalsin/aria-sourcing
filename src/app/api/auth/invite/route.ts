@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
   if (prodBlock) return prodBlock;
   if (!supabaseEnabled) return json({ ok: false, error: "Invitations need the Supabase backend." }, 503);
   if (!isSameOriginRequest(req)) return json({ ok: false, error: "Cross-origin request refused." }, 403);
-  const rl = checkRateLimit(rateLimitKey(req, "auth-invite"), { windowMs: 60_000, max: 20 });
+  const rl = await checkRateLimit(rateLimitKey(req, "auth-invite"), { windowMs: 60_000, max: 20 });
   if (!rl.ok) return json({ ok: false, error: "Too many attempts. Wait a minute and try again." }, 429);
   const parsed = await validateBody(req, Body, { maxBytes: 1_000 });
   if (!parsed.ok) return parsed.response;

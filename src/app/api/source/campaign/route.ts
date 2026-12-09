@@ -59,7 +59,7 @@ export async function POST(req: NextRequest) {
   const auth = await authority();
   if (!auth) return json({ ok: false, error: "Sign in with sourcing permission." }, 403);
   if (!isSameOriginRequest(req)) return json({ ok: false, error: "Cross-origin sourcing is not allowed." }, 403);
-  const rl = checkRateLimit(rateLimitKey(req, `campaign-source:${auth.workspaceId}:${auth.actorId}`), { max: 40, windowMs: 60_000 });
+  const rl = await checkRateLimit(rateLimitKey(req, `campaign-source:${auth.workspaceId}:${auth.actorId}`), { max: 40, windowMs: 60_000 });
   if (!rl.ok) return tooManyRequests(rl.retryAfterSec);
   const parsed = await validateBody(req, Body, { maxBytes: 3_000 });
   if (!parsed.ok) return parsed.response;

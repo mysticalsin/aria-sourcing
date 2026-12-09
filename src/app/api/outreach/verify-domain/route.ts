@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
   if (prodBlock) return prodBlock;
 
   // Tight rate limit — this endpoint does real DNS lookups per call.
-  const rl = checkRateLimit(rateLimitKey(req, "outreach-verify-domain"), { windowMs: 60_000, max: 5 });
+  const rl = await checkRateLimit(rateLimitKey(req, "outreach-verify-domain"), { windowMs: 60_000, max: 5 });
   if (!rl.ok) return tooManyRequests(rl.retryAfterSec);
 
   const validated = await validateBody(req, VerifyDomainSchema, { maxBytes: 2_000 });

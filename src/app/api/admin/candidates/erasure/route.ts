@@ -261,7 +261,7 @@ export async function POST(req: NextRequest) {
       return fail(503, "candidate_erasure_unavailable", correlationId);
     }
 
-    const limit = checkRateLimit(rateLimitKey(req, "admin-candidate-erasure", user.id), {
+    const limit = await checkRateLimit(rateLimitKey(req, "admin-candidate-erasure", user.id), {
       windowMs: 60_000,
       max: 10,
     });
@@ -357,7 +357,7 @@ export async function PATCH(req: NextRequest) {
     const validated = await validateBody(req, PatchSchema, { maxBytes: 2_500 });
     if (!validated.ok) return fail(validated.response.status, "invalid_request", correlationId);
     const action = validated.data;
-    const limit = checkRateLimit(
+    const limit = await checkRateLimit(
       rateLimitKey(
         req,
         action.action === "list"

@@ -36,7 +36,7 @@ export async function POST(req: Request) {
   }
 
   // Throttle credential attempts per client IP (5/min) before any password check.
-  const limit = checkRateLimit(rateLimitKey(req, "demo-login"), { windowMs: 60_000, max: 5 });
+  const limit = await checkRateLimit(rateLimitKey(req, "demo-login"), { windowMs: 60_000, max: 5 });
   if (!limit.ok) {
     return tooManyRequests(limit.retryAfterSec);
   }

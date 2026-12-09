@@ -1,23 +1,19 @@
 /**
- * Dependency-free, in-memory sliding-window rate limiter.
+ * Sliding-window rate limiter, shared by every app instance.
  *
- * Designed for Next.js route handlers AND Edge middleware, so it relies only on
- * Web-standard `Request`/`Response` (no `next/server`, no Node-only timers) and
- * stays runtime-agnostic.
+ * `checkRateLimit` records each request in Postgres (`rate_limit_hit`,
+ * migration 0016) in a production build that has the service-role key, so a
+ * limit holds across replicas and restarts. The bucket sent to the database is
+ * the SHA-256 of the key: no client address or user id is stored in clear.
  *
- * Algorithm: a sliding-window log. Each key keeps the timestamps of the requests
- * that fall inside the current window; on every check we drop expired timestamps,
- * count what remains, and either record the new hit or reject it. This is exact
- * (no fixed-window burst at the boundary) and cheap for the small `max` values
- * used to guard auth/proxy endpoints.
+ * Elsewhere (next dev, tests, no Supabase), or when the database does not
+ * answer within RATE_LIMIT_TIMEOUT_MS, it falls back to the in-memory log
+ * below (`checkMemoryRateLimit`): still a limit, per process only, never an
+ * open door. RATE_LIMIT_STORE=memory|postgres overrides the choice.
  *
- * SERVERLESS CAVEAT: state lives in a per-instance `Map`. Each serverless /
- * lambda instance (and each Edge isolate) keeps its own counters, so the
- * effective global limit is `max * <number of warm instances>`. This is a
- * best-effort, defence-in-depth throttle to blunt abuse and accidental loops —
- * NOT a hard, cluster-wide quota. For strict global limits, back this with a
- * shared store (Redis/Upstash). The Map is pinned to `globalThis` so it survives
- * module re-evaluation (dev HMR, warm reuse) within a single instance.
+ * Algorithm (both stores): a sliding-window log. Each key keeps the timestamps
+ * of the requests inside the current window; a request is recorded when fewer
+ * than `max` remain, refused otherwise. Exact, no fixed-window burst.
  */
 
 export type RateLimitOptions = {
@@ -99,13 +95,14 @@ export function clientHop(entries: string[], hops: number): string {
 }
 
 /**
- * Check (and record) a request against the sliding window for `key`.
+ * In-memory store: check (and record) a request against the sliding window for
+ * `key`, in this process only.
  *
  * On an allowed request the current timestamp is appended and `remaining` is
  * decremented. On a blocked request nothing is recorded and `retryAfterSec`
  * reflects when the oldest in-window hit expires.
  */
-export function checkRateLimit(key: string, opts: RateLimitOptions): RateLimitResult {
+export function checkMemoryRateLimit(key: string, opts: RateLimitOptions): RateLimitResult {
   const now = Date.now();
   const windowMs = Math.max(1, opts.windowMs);
   const max = Math.max(0, Math.floor(opts.max));
@@ -129,6 +126,80 @@ export function checkRateLimit(key: string, opts: RateLimitOptions): RateLimitRe
   hits.push(now);
   store.buckets.set(key, hits);
   return { ok: true, retryAfterSec: 0, remaining: Math.max(0, max - hits.length) };
+}
+
+const RATE_LIMIT_TIMEOUT_MS = 2_000;
+
+export type SharedRateLimitStore = {
+  /** Supabase origin reachable from the server (the gateway). */
+  url: string;
+  serviceKey: string;
+  fetchImpl?: typeof fetch;
+};
+
+/** The shared store to use, or null for the in-memory one. */
+export function sharedRateLimitStore(env: Record<string, string | undefined> = process.env): SharedRateLimitStore | null {
+  const mode = env.RATE_LIMIT_STORE;
+  if (mode === "memory") return null;
+  if (mode !== "postgres" && env.NODE_ENV !== "production") return null;
+  const url = (env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || "").replace(/\/+$/, "");
+  const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY ?? "";
+  return url && serviceKey ? { url, serviceKey } : null;
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+let lastFallbackLog = 0;
+function logFallback(reason: string): void {
+  const now = Date.now();
+  if (now - lastFallbackLog < 60_000) return;
+  lastFallbackLog = now;
+  console.error(JSON.stringify({ event: "rate_limit_shared_store_unavailable", reason }));
+}
+
+/** Record a request in the shared Postgres store. Throws when it cannot answer. */
+export async function checkSharedRateLimit(key: string, opts: RateLimitOptions, store: SharedRateLimitStore): Promise<RateLimitResult> {
+  const windowMs = Math.min(86_400_000, Math.max(1_000, Math.floor(opts.windowMs)));
+  const max = Math.floor(opts.max);
+  if (max < 1) return { ok: false, retryAfterSec: Math.ceil(windowMs / 1000), remaining: 0 };
+  const res = await (store.fetchImpl ?? fetch)(`${store.url}/rest/v1/rpc/rate_limit_hit`, {
+    method: "POST",
+    headers: {
+      apikey: store.serviceKey,
+      Authorization: `Bearer ${store.serviceKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ p_bucket: await sha256Hex(key), p_window_ms: windowMs, p_max: Math.min(max, 10_000) }),
+    redirect: "error",
+    signal: AbortSignal.timeout(RATE_LIMIT_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`rate_limit_hit answered ${res.status}`);
+  const body = (await res.json()) as { ok?: unknown; remaining?: unknown; retry_after_sec?: unknown };
+  if (typeof body.ok !== "boolean") throw new Error("rate_limit_hit answered an unexpected shape");
+  return {
+    ok: body.ok,
+    remaining: typeof body.remaining === "number" ? body.remaining : 0,
+    retryAfterSec: typeof body.retry_after_sec === "number" ? body.retry_after_sec : 0,
+  };
+}
+
+/**
+ * Check (and record) a request against the sliding window for `key`, across
+ * every app instance when the shared store is available (see the file header).
+ */
+export async function checkRateLimit(key: string, opts: RateLimitOptions): Promise<RateLimitResult> {
+  const store = sharedRateLimitStore();
+  if (store) {
+    try {
+      return await checkSharedRateLimit(key, opts, store);
+    } catch (error) {
+      logFallback(error instanceof Error ? error.name : "error");
+    }
+  }
+  return checkMemoryRateLimit(key, opts);
 }
 
 /**

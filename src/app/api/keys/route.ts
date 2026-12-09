@@ -41,7 +41,7 @@ export async function POST(req: NextRequest) {
   }
 
   // Throttle: persisting secrets is sensitive — blunt abuse / accidental loops.
-  const limit = checkRateLimit(rateLimitKey(req, "keys-create"), { windowMs: 60_000, max: 20 });
+  const limit = await checkRateLimit(rateLimitKey(req, "keys-create"), { windowMs: 60_000, max: 20 });
   if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
 
   const validated = await validateBody(req, ApiKeyCreateSchema, { maxBytes: 8_000 });
@@ -103,7 +103,7 @@ export async function DELETE(req: NextRequest) {
     if (!admin.ok) return admin.response;
   }
 
-  const limit = checkRateLimit(rateLimitKey(req, "keys-delete"), { windowMs: 60_000, max: 20 });
+  const limit = await checkRateLimit(rateLimitKey(req, "keys-delete"), { windowMs: 60_000, max: 20 });
   if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
 
   const id = new URL(req.url).searchParams.get("id");

@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 export async function GET(req: Request) {
   // Platform probes (Docker HEALTHCHECK, Azure Container Apps liveness /
   // readiness / startup, a load balancer) share one source address.
-  const limit = checkRateLimit(rateLimitKey(req, "ready"), { windowMs: 60_000, max: 120 });
+  const limit = await checkRateLimit(rateLimitKey(req, "ready"), { windowMs: 60_000, max: 120 });
   if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
   const result = await readCurrentReadiness();
   return NextResponse.json(result ?? { ok: false, status: "not_ready" }, {

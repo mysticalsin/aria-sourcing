@@ -27,7 +27,7 @@ export async function GET(req: NextRequest) {
     if (!user) return json(401, "Sign in to ARIA to download the extension.");
     userId = user.id;
   }
-  const rl = checkRateLimit(rateLimitKey(req, "extension-download", userId), { windowMs: 60_000, max: 10 });
+  const rl = await checkRateLimit(rateLimitKey(req, "extension-download", userId), { windowMs: 60_000, max: 10 });
   if (!rl.ok) return json(429, "Too many downloads. Try again in a minute.");
 
   const addressed = addressedOrigin(req);

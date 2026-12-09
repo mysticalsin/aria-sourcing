@@ -56,7 +56,7 @@ export async function POST(req: NextRequest) {
 
   // Rate limit (defence-in-depth) before any work: blunt abuse and runaway send
   // loops on this provider-touching endpoint. Per-IP sliding window.
-  const rl = checkRateLimit(rateLimitKey(req, "outreach-send"), { windowMs: 60_000, max: 30 });
+  const rl = await checkRateLimit(rateLimitKey(req, "outreach-send"), { windowMs: 60_000, max: 30 });
   if (!rl.ok) return tooManyRequests(rl.retryAfterSec);
 
   const validated = await validateBody(req, OutreachSendSchema, { maxBytes: 100_000 });

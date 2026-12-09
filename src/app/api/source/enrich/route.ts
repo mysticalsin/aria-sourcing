@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
     return json({ ok: false, error: "Insufficient sourcing authority." }, 403);
   }
   if (!isSameOriginRequest(req)) return json({ ok: false, error: "Cross-origin enrichment is not allowed." }, 403);
-  const rl = checkRateLimit(rateLimitKey(req, `source-enrich:${workspace.data}:${user.id}`), { windowMs: 60_000, max: 15 });
+  const rl = await checkRateLimit(rateLimitKey(req, `source-enrich:${workspace.data}:${user.id}`), { windowMs: 60_000, max: 15 });
   if (!rl.ok) return tooManyRequests(rl.retryAfterSec);
   const validated = await validateBody(req, EnrichBodySchema, { maxBytes: 2_000 });
   if (!validated.ok) return validated.response;

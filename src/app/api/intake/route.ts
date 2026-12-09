@@ -53,7 +53,7 @@ export async function POST(req: NextRequest) {
   }
 
   // Throttle: parsing runs an LLM-style extraction — cost/abuse-prone. Tight limit.
-  const limit = checkRateLimit(rateLimitKey(req, "intake"), { windowMs: 60_000, max: 10 });
+  const limit = await checkRateLimit(rateLimitKey(req, "intake"), { windowMs: 60_000, max: 10 });
   if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
 
   const validated = await validateBody(req, IntakeSchema, { maxBytes: 64_000 });

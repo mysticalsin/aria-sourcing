@@ -240,7 +240,7 @@ async function handlePost(req: NextRequest, correlationId: string) {
     return fail(400, "WORKSPACE_NOT_FOUND", "Workspace not found.");
   }
 
-  const limit = checkRateLimit(rateLimitKey(req, "sourcing-agent", user.id), {
+  const limit = await checkRateLimit(rateLimitKey(req, "sourcing-agent", user.id), {
     windowMs: 60_000,
     max: 10,
   });

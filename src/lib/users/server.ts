@@ -79,7 +79,7 @@ export async function requireUsersAdmin(
   if (!session) return { ok: false, response: json(503, { ok: false, error: "Authentication unavailable." }) };
   const { data: { user } } = await session.auth.getUser();
   if (!user) return { ok: false, response: json(401, { ok: false, error: "Not authenticated." }) };
-  const rl = checkRateLimit(rateLimitKey(req, "users-admin", user.id), { windowMs: 60_000, max: 60 });
+  const rl = await checkRateLimit(rateLimitKey(req, "users-admin", user.id), { windowMs: 60_000, max: 60 });
   if (!rl.ok) return { ok: false, response: json(429, { ok: false, error: "Too many requests. Try again in a minute." }) };
   const [role, workspace] = await Promise.all([session.rpc("current_profile_role"), session.rpc("current_workspace_id")]);
   if (role.error || role.data !== "admin") return { ok: false, response: json(403, { ok: false, error: "Admins only." }) };

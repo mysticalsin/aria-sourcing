@@ -34,7 +34,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
   const { token } = await params;
   if (!validWebhookToken(token)) return accepted();
   const tokenHash = hashWebhookToken(token);
-  const limit = checkRateLimit(`odoo-webhook:${tokenHash}`, { windowMs: 60_000, max: 300 });
+  const limit = await checkRateLimit(`odoo-webhook:${tokenHash}`, { windowMs: 60_000, max: 300 });
   if (!limit.ok) return NextResponse.json({ ok: false }, { status: 429, headers: { "Retry-After": String(Math.ceil(limit.retryAfterSec)) } });
 
   let raw: string;

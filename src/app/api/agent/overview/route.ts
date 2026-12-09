@@ -47,7 +47,7 @@ async function caller(req: NextRequest) {
   if (role.error || workspace.error || typeof workspace.data !== "string") return null;
   const svc = serviceClient();
   if (!svc) return null;
-  const rl = checkRateLimit(rateLimitKey(req, "agent-overview", user.id), { max: 60, windowMs: 60_000 });
+  const rl = await checkRateLimit(rateLimitKey(req, "agent-overview", user.id), { max: 60, windowMs: 60_000 });
   return { svc, userId: user.id, workspaceId: workspace.data, role: role.data as Role, limited: rl.ok ? null : rl.retryAfterSec };
 }
 

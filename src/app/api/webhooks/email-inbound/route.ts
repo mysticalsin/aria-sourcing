@@ -1,8 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createHmac, timingSafeEqual } from "crypto";
 import { z } from "zod";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { readBoundedBody } from "@/lib/api/validate";
+import { verifySignedWebhook } from "@/lib/webhook-signature";
 import { safeLog } from "@/lib/log-redact";
 
 export const dynamic = "force-dynamic";
@@ -33,13 +33,6 @@ const PayloadSchema = z.object({
   inReplyTo: z.string().max(998).optional(),
 });
 
-function verifySignature(rawBody: string, signature: string | null, secret: string): boolean {
-  if (!secret || !signature) return false;
-  const expected = createHmac("sha256", secret).update(rawBody, "utf8").digest("hex");
-  const a = Buffer.from(expected, "utf8");
-  const b = Buffer.from(signature, "utf8");
-  return a.length === b.length && timingSafeEqual(a, b);
-}
 
 export async function POST(req: NextRequest) {
   let rawBody: string;
@@ -48,8 +41,10 @@ export async function POST(req: NextRequest) {
   } catch {
     return NextResponse.json({ ok: false, reason: "Body too large." }, { status: 413 });
   }
-  if (!verifySignature(rawBody, req.headers.get("x-aria-signature"), SECRET())) {
-    return NextResponse.json({ ok: false, reason: "Bad signature." }, { status: 401 });
+  // Timestamped HMAC, refused when stale or replayed (src/lib/webhook-signature.ts).
+  const verdict = await verifySignedWebhook({ scope: "email-inbound", secret: SECRET(), rawBody, headers: req.headers });
+  if (!verdict.ok) {
+    return NextResponse.json({ ok: false, reason: verdict.reason }, { status: verdict.status });
   }
 
   const supabase = getServiceSupabase();

@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
 
   // ── 3. Rate limit ──────────────────────────────────────────────────────────
   // Sync is expensive (multiple upstream GETs per connection). 10/min per caller.
-  const rl = checkRateLimit(
+  const rl = await checkRateLimit(
     rateLimitKey(req, "email-sync", userId),
     { windowMs: 60_000, max: 10 },
   );

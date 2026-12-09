@@ -20,7 +20,7 @@ export async function GET(req: Request) {
   const authority = await requireAdmin(session);
   if (!authority.ok) return authority.response;
   if (!session) return response({ error: "Workspace unavailable." }, 503);
-  const limit = checkRateLimit(rateLimitKey(req, "setup-status"), { windowMs: 60_000, max: 10 });
+  const limit = await checkRateLimit(rateLimitKey(req, "setup-status"), { windowMs: 60_000, max: 10 });
   if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
   try {
     const { data: workspaceId, error: workspaceError } = await session.rpc("current_workspace_id");

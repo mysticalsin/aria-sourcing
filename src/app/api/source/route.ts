@@ -83,7 +83,7 @@ export async function POST(req: NextRequest) {
   const originBlock = liveOriginDenied(req);
   if (originBlock) return originBlock;
 
-  const rl = checkRateLimit(rateLimitKey(req, "source"), { windowMs: 60_000, max: 10 });
+  const rl = await checkRateLimit(rateLimitKey(req, "source"), { windowMs: 60_000, max: 10 });
   if (!rl.ok) return tooManyRequests(rl.retryAfterSec);
 
   // Live mode: require an authenticated user with the `source` permission. Demo
@@ -204,7 +204,7 @@ export async function GET(req: NextRequest) {
   const demoBlock = publicDemoSourceDenied(req);
   if (demoBlock) return demoBlock;
 
-  const rl = checkRateLimit(rateLimitKey(req, "source-probe"), { windowMs: 60_000, max: 20 });
+  const rl = await checkRateLimit(rateLimitKey(req, "source-probe"), { windowMs: 60_000, max: 20 });
   if (!rl.ok) return tooManyRequests(rl.retryAfterSec);
 
   if (supabaseEnabled) {

@@ -24,7 +24,7 @@ export async function POST(req: NextRequest) {
 
   // ── 2. Rate limit (blunt abuse before any work) ───────────────────────────
   // 20 disconnects/min per IP. Pre-auth, so userId is not yet known.
-  const rl = checkRateLimit(rateLimitKey(req, "email-disconnect"), { windowMs: 60_000, max: 20 });
+  const rl = await checkRateLimit(rateLimitKey(req, "email-disconnect"), { windowMs: 60_000, max: 20 });
   if (!rl.ok) return tooManyRequests(rl.retryAfterSec);
 
   // ── 3. Parse + validate body ───────────────────────────────────────────────

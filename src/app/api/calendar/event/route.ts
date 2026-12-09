@@ -53,7 +53,7 @@ export async function POST(req: NextRequest) {
   const prodBlock = prodFailClosed();
   if (prodBlock) return prodBlock;
 
-  const rl = checkRateLimit(rateLimitKey(req, "calendar-event"), { windowMs: 60_000, max: 20 });
+  const rl = await checkRateLimit(rateLimitKey(req, "calendar-event"), { windowMs: 60_000, max: 20 });
   if (!rl.ok) return tooManyRequests(rl.retryAfterSec);
 
   const validated = await validateBody(req, CalendarEventSchema, { maxBytes: 20_000 });

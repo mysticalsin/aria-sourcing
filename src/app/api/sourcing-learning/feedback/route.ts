@@ -72,7 +72,7 @@ export async function GET(req: NextRequest) {
     if (typeof workspaceId !== "string" || !UUID_RE.test(workspaceId)) {
       return fail(403, "WORKSPACE_NOT_FOUND", "Workspace authority is unavailable.");
     }
-    const limit = checkRateLimit(rateLimitKey(req, "sourcing-learning-pending", user.id), {
+    const limit = await checkRateLimit(rateLimitKey(req, "sourcing-learning-pending", user.id), {
       windowMs: 60_000,
       max: 30,
     });
@@ -148,7 +148,7 @@ export async function POST(req: NextRequest) {
     if (typeof workspaceId !== "string" || !UUID_RE.test(workspaceId)) {
       return fail(403, "WORKSPACE_NOT_FOUND", "Workspace authority is unavailable.");
     }
-    const limit = checkRateLimit(rateLimitKey(req, "sourcing-learning-feedback", user.id), {
+    const limit = await checkRateLimit(rateLimitKey(req, "sourcing-learning-feedback", user.id), {
       windowMs: 60_000,
       max: 30,
     });

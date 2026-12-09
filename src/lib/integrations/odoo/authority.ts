@@ -66,7 +66,7 @@ export async function requireOdooUser(
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, response: odooJson(401, { ok: false, error: "Not authenticated." }) };
 
-  const rl = checkRateLimit(rateLimitKey(req, "odoo", user.id), { windowMs: 60_000, max: 60 });
+  const rl = await checkRateLimit(rateLimitKey(req, "odoo", user.id), { windowMs: 60_000, max: 60 });
   if (!rl.ok) {
     const res = odooJson(429, { ok: false, error: "Too many Odoo requests. Try again in a minute." });
     res.headers.set("Retry-After", String(Math.max(1, Math.ceil(rl.retryAfterSec))));

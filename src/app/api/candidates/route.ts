@@ -79,7 +79,7 @@ export async function GET(req: NextRequest) {
 
   // The listing runs a multi-column ILIKE + sort + count per page; throttle it
   // per authenticated principal so a search loop cannot hammer the DB.
-  const limit = checkRateLimit(rateLimitKey(req, "candidates", user.id), { windowMs: 60_000, max: 60 });
+  const limit = await checkRateLimit(rateLimitKey(req, "candidates", user.id), { windowMs: 60_000, max: 60 });
   if (!limit.ok) return withSensitiveHeaders(tooManyRequests(limit.retryAfterSec));
 
   const { data: role } = await session.rpc("current_profile_role");

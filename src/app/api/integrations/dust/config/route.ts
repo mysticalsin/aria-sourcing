@@ -152,7 +152,7 @@ export async function PUT(req: NextRequest) {
   // Authentication and admin authority are checked before secret-adjacent input.
   const context = await workspaceContext(true);
   if (!context.ok) return context.response;
-  const limit = checkRateLimit(rateLimitKey(req, "dust-config"), { windowMs: 60_000, max: 20 });
+  const limit = await checkRateLimit(rateLimitKey(req, "dust-config"), { windowMs: 60_000, max: 20 });
   if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
 
   const validated = await validateBody(req, DustConfigSchema, { maxBytes: 256_000 });
@@ -227,7 +227,7 @@ export async function PATCH(req: NextRequest) {
   if (prodBlock) return prodBlock;
   const context = await workspaceContext(true);
   if (!context.ok) return context.response;
-  const limit = checkRateLimit(rateLimitKey(req, "dust-config-lock"), { windowMs: 60_000, max: 30 });
+  const limit = await checkRateLimit(rateLimitKey(req, "dust-config-lock"), { windowMs: 60_000, max: 30 });
   if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
 
   const validated = await validateBody(req, DustLockSchema, { maxBytes: 8_000 });
@@ -275,7 +275,7 @@ export async function DELETE(req: NextRequest) {
   if (prodBlock) return prodBlock;
   const context = await workspaceContext(true);
   if (!context.ok) return context.response;
-  const limit = checkRateLimit(rateLimitKey(req, "dust-config-delete"), { windowMs: 60_000, max: 10 });
+  const limit = await checkRateLimit(rateLimitKey(req, "dust-config-delete"), { windowMs: 60_000, max: 10 });
   if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
 
   const { error } = await context.session

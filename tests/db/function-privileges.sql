@@ -72,6 +72,7 @@ begin
       ('public.list_workspace_candidates(text,text,text,text,text,integer,integer)',                               'authenticated', true),
       ('public.mirror_workspace_candidates(uuid,jsonb)',                                                           'owner_only',    true),
       ('public.place_candidate_legal_hold(uuid,uuid,text,text,text,text,timestamptz)',                             'service_role',  true),
+      ('public.rate_limit_hit(text,integer,integer)',                                                              'service_role',  false),
       ('public.read_candidate_erasure_obligation_authority(uuid,uuid,uuid)',                                       'service_role',  true),
       ('public.reconcile_calendar_booking(uuid,uuid,text,text,text)',                                              'service_role',  true),
       ('public.reconcile_candidate_erasure_obligation(uuid,uuid,uuid,integer,text,text,text,text)',                'service_role',  true),

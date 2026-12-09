@@ -24,7 +24,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "No backend configured." }, { status: 503 });
   }
 
-  const rl = checkRateLimit(rateLimitKey(req, "outreach-revoke"), { windowMs: 60_000, max: 60 });
+  const rl = await checkRateLimit(rateLimitKey(req, "outreach-revoke"), { windowMs: 60_000, max: 60 });
   if (!rl.ok) return tooManyRequests(rl.retryAfterSec);
 
   const supabase = await getServerSupabase();

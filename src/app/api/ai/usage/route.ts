@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
   } else if (demoLoginEnabled && (!demoAuthConfigured() || !verifyDemoToken(req.cookies.get(DEMO_COOKIE_NAME)?.value))) {
     return NextResponse.json({ error: "Sign in to view AI usage." }, { status: 401 });
   }
-  const limit = checkRateLimit(rateLimitKey(req, "ai-usage"), { windowMs: 60_000, max: 30 });
+  const limit = await checkRateLimit(rateLimitKey(req, "ai-usage"), { windowMs: 60_000, max: 30 });
   if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
   return NextResponse.json(aiUsageReport(), { headers: { "Cache-Control": "no-store" } });
 }

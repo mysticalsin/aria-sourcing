@@ -201,7 +201,7 @@ export async function POST(req: NextRequest) {
 
   // S-2: Rate limit — 60 req/min, keyed to the authenticated principal (and IP),
   // applied right after identifying the caller and before buffering the body.
-  const rl = checkRateLimit(rateLimitKey(req, "ai-chat", userId), { windowMs: 60_000, max: 60 });
+  const rl = await checkRateLimit(rateLimitKey(req, "ai-chat", userId), { windowMs: 60_000, max: 60 });
   if (!rl.ok) return tooManyRequests(rl.retryAfterSec);
 
   // Campaign context can carry a full campaign + candidate list — same shape/size posture
