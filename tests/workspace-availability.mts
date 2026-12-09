@@ -1,5 +1,3 @@
-import { mock } from "node:test";
-
 let pass = 0;
 let fail = 0;
 
@@ -10,8 +8,6 @@ function ok(name: string, condition: boolean) {
     console.log("FAIL:", name);
   }
 }
-
-const moduleUrl = (path: string) => new URL(`../${path}`, import.meta.url).href;
 
 type Reply<T> = { data: T; error: { message: string } | null };
 
@@ -50,13 +46,13 @@ const supabase = {
   },
 };
 
-mock.module(moduleUrl("src/lib/supabase/client.ts"), {
-  namedExports: {
-    getBrowserSupabase: () => supabase,
-  },
-});
-
-const { loadRemoteAgentSeats, loadRemoteState, saveRemoteState } = await import("../src/lib/supabase/workspace.ts");
+// The workspace queries run on the server with the caller's session client
+// (src/lib/supabase/workspace-data.ts); the fake stands in for that client.
+const data = await import("../src/lib/supabase/workspace-data.ts");
+const client = supabase as unknown as Parameters<typeof data.loadRemoteState>[0];
+const loadRemoteState = () => data.loadRemoteState(client);
+const loadRemoteAgentSeats = () => data.loadRemoteAgentSeats(client);
+const saveRemoteState = (...args: [string, Parameters<typeof data.saveRemoteState>[2], string | null]) => data.saveRemoteState(client, ...args);
 
 authThrows = true;
 let workspace = await loadRemoteState();

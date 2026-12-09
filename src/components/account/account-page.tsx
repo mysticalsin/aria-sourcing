@@ -28,7 +28,7 @@ import {
   type AccountReport,
 } from "@/lib/account/model";
 import { ROLE_DESCRIPTION, ROLE_LABEL } from "@/lib/rbac";
-import { getBrowserSupabase } from "@/lib/supabase/client";
+import { signInWithPassword, signOutOnServer } from "@/lib/supabase/workspace";
 import { supabaseEnabled } from "@/lib/supabase/config";
 import { MIN_PASSWORD_LENGTH, passwordProblem, quotaMeter, relativeTime } from "@/lib/users/model";
 import { cn } from "@/lib/utils";
@@ -384,12 +384,9 @@ function SecurityCard({ account }: { account: AccountReport }) {
         body: JSON.stringify({ current, next }),
       });
       // GoTrue ends every session of the account on a password change (this one
-      // included): sign this browser back in with the new password at once.
-      const supabase = getBrowserSupabase();
-      const relogin = supabase
-        ? await supabase.auth.signInWithPassword({ email: account.email, password: next }).catch((cause: unknown) => ({ error: cause }))
-        : { error: "no client" };
-      if (relogin.error) {
+      // included): the server signs this browser back in with the new password.
+      const relogin = await signInWithPassword(account.email, next);
+      if (!relogin.ok) {
         window.location.href = `/login?error=${encodeURIComponent("Your password was changed: sign in with the new one.")}`;
         return;
       }
@@ -413,7 +410,7 @@ function SecurityCard({ account }: { account: AccountReport }) {
     });
     if (!ok) return;
     setLeaving(true);
-    await getBrowserSupabase()?.auth.signOut({ scope: "global" }).catch(() => undefined);
+    await signOutOnServer("global");
     window.location.href = "/login";
   }
 

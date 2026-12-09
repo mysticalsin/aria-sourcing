@@ -4,7 +4,7 @@ import * as React from "react";
 import { Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, Eye, EyeOff, Lock } from "lucide-react";
-import { getBrowserSupabase } from "@/lib/supabase/client";
+import { signInWithPassword } from "@/lib/supabase/workspace";
 import {
   supabaseEnabled,
   ALLOWED_EMAIL_DOMAIN,
@@ -25,11 +25,11 @@ const safeRedirect = (r: string) => sameOriginPath(r, window.location.origin);
 /** The approval rule, shown as the real sequence it is. The human step is the
  *  only accented element on the page. */
 /** Auth errors in the interface's words, with what to do next. */
-function signInError(message: string): string {
-  if (/invalid login credentials/i.test(message)) return "Wrong email or password. Check both and try again.";
-  if (/email not confirmed/i.test(message)) return "This account is not confirmed yet. Ask your administrator to activate it.";
-  if (/fetch|network/i.test(message)) return "ARIA could not reach the sign-in service. Check that the stack is running, then try again.";
-  return message;
+function signInError(code: "invalid_credentials" | "not_confirmed" | "rate_limited" | "unavailable"): string {
+  if (code === "invalid_credentials") return "Wrong email or password. Check both and try again.";
+  if (code === "not_confirmed") return "This account is not confirmed yet. Ask your administrator to activate it.";
+  if (code === "rate_limited") return "Too many attempts. Wait a minute, then try again.";
+  return "ARIA could not reach the sign-in service. Check that the stack is running, then try again.";
 }
 
 const STEPS = [
@@ -49,18 +49,14 @@ function LoginInner() {
   const [authError, setAuthError] = React.useState<string | null>(null);
   const [showPassword, setShowPassword] = React.useState(false);
 
-  const signInWithMicrosoft = async () => {
+  // The server starts the Microsoft sign-in (PKCE verifier in an httpOnly
+  // cookie) and /auth/callback finishes it: no token in the page.
+  const signInWithMicrosoft = () => {
     if (!azureLoginEnabled) return;
-    const supabase = getBrowserSupabase();
-    if (!supabase) return;
     setLoading(true);
-    const origin = window.location.origin;
-    const redirectTo = `${origin}/auth/callback?redirect=${encodeURIComponent(redirect)}`;
-    const { error: err } = await supabase.auth.signInWithOAuth({
-      provider: "azure",
-      options: { scopes: "openid email profile offline_access", redirectTo },
-    });
-    if (err) setLoading(false);
+    // A full navigation: /auth/azure is a route handler that redirects to Microsoft.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    window.location.href = `/auth/azure?redirect=${encodeURIComponent(safeRedirect(redirect))}`;
   };
 
   // One-click demo sign-in: admin/admin is resolved SERVER-SIDE. This path is
@@ -95,15 +91,11 @@ function LoginInner() {
       setLoading(false);
       return;
     }
-    const supabase = getBrowserSupabase();
-    if (!supabase) {
-      setLoading(false);
-      return;
-    }
+    // Signed in by the server: the session goes into httpOnly cookies.
     const loginEmail = email.includes("@") ? email : `${email}@aria.local`;
-    const { error: err } = await supabase.auth.signInWithPassword({ email: loginEmail, password });
-    if (err) {
-      setAuthError(signInError(err.message));
+    const result = await signInWithPassword(loginEmail, password);
+    if (!result.ok) {
+      setAuthError(signInError(result.error));
       setLoading(false);
     } else {
       // Full reload so the store re-hydrates with the authenticated session.

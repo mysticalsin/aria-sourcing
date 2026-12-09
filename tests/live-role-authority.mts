@@ -27,7 +27,7 @@ ok(
   !("currentRole" in stripSharedRole(sharedAdminState)),
 );
 
-const workspaceSource = readFileSync(new URL("../src/lib/supabase/workspace.ts", import.meta.url), "utf8");
+const workspaceSource = readFileSync(new URL("../src/lib/supabase/workspace-data.ts", import.meta.url), "utf8");
 ok("workspace load resolves current_profile_role", /rpc\("current_profile_role"\)/.test(workspaceSource));
 
 const storeSource = readFileSync(new URL("../src/lib/store.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n");

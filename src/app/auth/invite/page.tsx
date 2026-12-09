@@ -7,7 +7,7 @@ import { AriaLockup } from "@/components/app/logo";
 import { BrowserWarning } from "@/components/app/browser-warning";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
-import { getBrowserSupabase } from "@/lib/supabase/client";
+import { getCurrentUser, signInWithPassword, signOutOnServer } from "@/lib/supabase/workspace";
 import { MIN_PASSWORD_LENGTH, passwordProblem, tokenFromHash } from "@/lib/users/model";
 
 /* The page an invitation link opens (public: no session yet). The token is in
@@ -74,7 +74,7 @@ export default function InvitePage() {
         setCheck({ state: "invalid", message: INVALID[String(data.status)] ?? INVALID.unknown });
       }
     })();
-    void getBrowserSupabase()?.auth.getUser().then(({ data }) => setSignedInAs(data.user?.email ?? null));
+    void getCurrentUser().then((user) => setSignedInAs(user?.email ?? null));
   }, []);
 
   async function submit(e: React.FormEvent) {
@@ -92,15 +92,14 @@ export default function InvitePage() {
       return;
     }
     setDone(true);
-    const supabase = getBrowserSupabase();
-    if (supabase) {
-      await supabase.auth.signOut().catch(() => undefined);
-      const { error } = await supabase.auth.signInWithPassword({ email: check.email, password });
-      if (!error) {
-        // Full load so the workspace store starts with the new session.
-        window.location.href = landingFor(data.role);
-        return;
-      }
+    // Whoever was signed in on this browser is signed out; the server then
+    // signs the new member in (httpOnly session cookies).
+    await signOutOnServer();
+    const signedIn = await signInWithPassword(check.email, password);
+    if (signedIn.ok) {
+      // Full load so the workspace store starts with the new session.
+      window.location.href = landingFor(data.role);
+      return;
     }
     setSaving(false);
   }

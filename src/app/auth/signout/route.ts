@@ -26,7 +26,9 @@ async function handle(req: NextRequest) {
     const user = supabase ? (await supabase.auth.getUser()).data.user : null;
     if (!user || !offDomain(user.email)) return NextResponse.redirect(new URL("/", origin), 303);
   }
-  if (supabase) await supabase.auth.signOut();
+  // "Sign out everywhere" (My account): every session of the account, POST only.
+  const everywhere = req.method === "POST" && req.nextUrl.searchParams.get("scope") === "global";
+  if (supabase) await supabase.auth.signOut(everywhere ? { scope: "global" } : undefined);
   const res = NextResponse.redirect(new URL("/login", origin), 303);
   // Clear the open-demo session cookie too, so logout truly returns to the login gate.
   res.cookies.set(DEMO_COOKIE_NAME, "", { path: "/", maxAge: 0 });

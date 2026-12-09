@@ -41,15 +41,19 @@ export function isLoopbackHttpOrigin(value: string | undefined): boolean {
 }
 
 /**
- * Shared cookie options for every @supabase/ssr client. `secure` is set in
- * production so the session cookie is only ever sent over HTTPS; left off in
- * dev so `localhost` over http still
- * works. Must be identical at every call site or the sides pick different
+ * Shared cookie options for every @supabase/ssr client (all server-side).
+ * `secure` is set in production so the session cookie is only ever sent over
+ * HTTPS; left off in dev so `localhost` over http still works. Must be identical at every call site or the sides pick different
  * cookies (see SUPABASE_AUTH_COOKIE_NAME above).
  */
 export const SUPABASE_COOKIE_OPTIONS = {
   name: SUPABASE_AUTH_COOKIE_NAME,
   secure: isProduction && !isLoopbackHttpOrigin(process.env.NEXT_PUBLIC_APP_URL),
+  // The session (access and refresh tokens) is never readable by page
+  // scripts: only the server reads it. The browser reaches Supabase data
+  // through this app's routes (src/lib/supabase/workspace.ts).
+  httpOnly: true,
+  sameSite: "lax",
 } as const;
 
 /** Preview-only: read /candidates listing rows from the server corpus mirror.
