@@ -1,6 +1,6 @@
 # Autopilot as a product
 
-Date: 2026-12-08 · Branch: mbe-branch · Status: in progress (shift 479)
+Date: 2026-12-08 · Branch: mbe-branch · Status: shipped in d70fc286, e2e on :3010 (shift 479)
 
 Owner ask (2026-12-08, French): audit the campaign autopilot, fix what is
 wrong, and rework it into an ARIA product that makes recruiters proactive and

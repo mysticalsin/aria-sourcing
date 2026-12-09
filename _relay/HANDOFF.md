@@ -1,83 +1,99 @@
 ---
 project: MSourcing / ARIA
-shift: 478
+shift: 479
 agent: claude-code
-updated: 2026-12-08
-status: users-page-quotas-invitations-extension-install-signup-off-on-3010
+updated: 2026-12-09
+status: autopilot-product-and-admin-switch-on-3010
 ---
 
-# Handoff - Shift 478
+# Handoff - Shift 479
 
 ## Current state
 
-- Branch `mbe-branch`, shift-478 commits pushed (see `git log`: feat(ai)
-  per-user AI spend and quotas, feat(users) Users page + invitations +
-  not-Chrome warning, feat(extension) download from ARIA, fix(ui) browser
-  name, relay). Gate green on every commit (`npm run typecheck && npm run
-  typecheck:tests && npm test`, container `aria-gate:local`; the two
-  intermediate commits gated in detached worktrees).
-- :3010 (`aria-odoo-e2e`) rebuilt from the shift-478 code, healthy.
-  Migration 0013 applied (`run --rm supabase-bootstrap`): tables
-  `user_ai_quotas`, `ai_usage_events`, `user_invitations`; functions
-  `ai_user_spend`, `workspace_user_activity`, `set_workspace_member_role`
-  (EXECUTE: postgres and service_role only).
-- E2E on :3010 (Playwright, `aria-demo:local`, throwaway workspace
-  "Users-E2e.test Workspace", deleted afterwards): admin sees Users in the
-  menu, adds a user (link shown once), edits the quota in place ($2.50),
-  the invitee opens the link in another browser, sets a password, is signed
-  in and lands on Settings > Integrations > LinkedIn, downloads
-  `aria-linkedin-extension-0.5.3.zip` (valid zip, `config.js` =
-  `http://localhost:3010`), the spent link is refused, Firefox gets the
-  warning, the admin sees the invitee active. Members do not see Users.
-- Self sign-up is OFF (owner, same day): `GOTRUE_DISABLE_SIGNUP: "true"`;
-  :3010's auth container recreated, `POST /auth/v1/signup` now answers 422
-  `signup_disabled`. Admin sign-in and user creation (admin API) checked.
-- Team table on /users reworked (search, filters, sorting, quota meter
-  with quick amounts, phone cards), checked on :3010 by Playwright.
-- Only `admin@aria.local` (owner) remains on :3010. Owner's workspace and
-  data untouched this shift. AI spend: none this shift (no Claude call).
-- Extension source is v0.5.3 (default address moved to `config.js`; no
-  behaviour change). The owner's unpacked copy (repo folder, stored address
-  :3010) picks it up with a reload in chrome://extensions.
-- Open Codex findings unchanged (8, all pre-existing: key rotations, DPO,
-  Azure).
+- Branch `mbe-branch`, pushed. Shift-479 commits: `d70fc286`
+  feat(autopilot) (this baton's work) and `2bc43af2` feat(account) (My
+  account, by the parallel session aria-sourcing-ad).
+- Autopilot gate: green on an isolated tree holding only d70fc286 (host
+  node 26 at /opt/homebrew/bin, `npm ci` on the host; Docker was frozen at
+  the time): `npm run typecheck && npm run typecheck:tests && npm test`.
+  Not yet re-run in the `aria-gate:local` container (node 22).
+- :3010 (`aria-odoo-e2e`) healthy at 2bc43af2: migrations 0014
+  (`0014_autopilot_product.sql`) and 0015 (account) applied; app recreated;
+  the `agents` service now RUNS on :3010 (`up -d --no-deps agents`; it was
+  never started before, so the autopilot had never run there). Heartbeat in
+  `agent_runner_status`.
+- Gitignored `docker-compose.3010.local.yml` now sets on app:
+  `AGENTS_ENABLED: "true"` and `AGENTS_LINKEDIN_ALLOWLIST` (the .env.local
+  value; owner rule 2026-11-12).
+- The owner's workspace on :3010: Autopilot is OFF (no policy row = off) and
+  has no autopilot. Nothing runs until an admin turns it on.
+- E2E on :3010 (Playwright `aria-demo:local`, throwaway admin
+  `ap-admin@autopilot-e2e.test`, seed state injected, all deleted after):
+  admin turns the workspace switch on; campaign card "Set up autopilot";
+  automatic mode greyed out ("Your admin has not allowed automatic
+  sending"); turned on in prepare mode at 60+; the runner searched at once
+  (GitHub, 10 new), then again at 08:00 the next morning on schedule;
+  3 picks (62, 60, 60) got LinkedIn drafts in Outreach ("Needs Approval");
+  Autopilot page shows status, numbers, activity; Turn off and the admin
+  pause work (no active run left); phone layout checked. No Claude call,
+  no LinkedIn write, $0 AI.
+- Independent review subagent of d70fc286 could not run (API rate/weekly
+  limit). Codex review of d70fc286 is still wanted (see Next steps).
+- Open Codex findings unchanged (8, pre-existing: key rotations, DPO, Azure).
+<!-- aria-sourcing-ad: account notes -->
 
 ## Done this shift
 
-- Owner 2026-12-08 (French): admin accounts and a "Users" page; admins see
-  each user's AI spend and follow candidates sourced and outreach; change
-  each user's AI quota on the fly; create users and hand them an invitation
-  link (copy-paste now, email later) where they set their password;
-  install the Chrome extension easily from the app; warn non-Chrome users.
-  Spec and decisions: `.scratch/users-admin/spec.md`.
-  - Per-user AI: `src/lib/ai/spend.ts` (`aiSpendGate(actor)`,
-    `recordAiSpend`), wired into every Claude call (chat, sourcing agent,
-    campaign web search, autopilot web search and drafts, MCP tool loop).
-  - Users page `/users` (`src/components/users/users-dashboard.tsx`), API
-    `src/app/api/admin/users/route.ts`, server `src/lib/users/server.ts`,
-    model `src/lib/users/model.ts`; nav entry gated by `manage_roles`
-    (`navItemsFor` / `searchPagesFor` in `src/components/app/nav.ts`).
-  - Invitation page `/auth/invite` + `POST /api/auth/invite` (check /
-    accept). `/auth/*` pages render without the app chrome or workspace
-    provider.
-  - Extension: `GET /api/extension/download` (zip set to the address the
-    browser used), `GET /api/extension` (served version), install steps and
-    update notice in the LinkedIn onboarding
-    (`src/components/extension/extension-install.tsx`); Dockerfile copies
-    `extensions/linkedin-bridge` into the image.
-  - Browser warning: `src/lib/browser-support.ts`,
-    `src/components/app/browser-warning.tsx` (app shell, sign-in,
-    invitation page). Fixed after the e2e: a Chromium without the Chrome
-    brand (headless) was named "Safari".
-  - Tests: `users-admin`, `ai-user-quota`, `extension-download`,
-    `browser-support` (+ `tests/helpers/fake-supabase.mts`).
+- Owner 2026-12-08 (French): "audit the autopilot, fix it, make it a reliable,
+  well-designed product that makes recruiters proactive; admins turn it on
+  or off globally". Audit (A1-A14) + spec: `.scratch/autopilot-product/spec.md`.
+  Description: `docs/autopilot.md`; ADR 0002 has an update section.
+- Fixed: a throwing contact row or campaign no longer stalls the whole
+  runner (per-row retries x3, per-campaign back-off, run closed after 5
+  errors); transient owner/server conditions no longer burn picks (the
+  message falls back to the approval queue); turned off / revoked / paused
+  autopilots close their durable run (was stuck "active", blocking manual
+  scans); revoke now turns the owner's autopilots off; kill switch cancels
+  unsent agent LinkedIn writes (routes at once, and every tick re-checks);
+  enable validates campaign, policy, LinkedIn pairing, consent; picks wait
+  for the owner's full profile reads (2 h max); runner heartbeat.
+- Product: modes source / review (default) / auto; schedules (daily,
+  weekdays, Mon+Thu, weekly) at an hour of the owner's time zone; prepare
+  mode stops picking at 2 x contacts-per-run drafts waiting; Autopilot page
+  (`/autopilot`, nav Recruit, `src/components/agents/autopilot-dashboard.tsx`)
+  with the admin switch, "allow automatic sending", daily cap; redesigned
+  campaign card (`campaign-autopilot-card.tsx`).
+- Code: `src/lib/agents/autopilot-model.ts` (pure rules, schedule math),
+  `tick.ts` (rewritten), `server/control.ts` (policy, heartbeat, kill
+  switch), `server/view.ts`, routes `/api/agent/autopilot`,
+  `/api/agent/overview` (POST = admin policy), `linkedin-bridge/agent.ts`
+  (`agentMayQueue` also requires the policy and mode "auto";
+  `agentCancelQueued`, `agentQueueRunReads`, `agentKnownRelationship`).
+  Tests: `tests/agents-autopilot.mts` (33), bridge invariant updated.
+- My account page (aria-sourcing-ad, 2bc43af2): see its own notes.
 
 ## Blockers
 
-- None.
+- None. (Docker/OrbStack froze 2026-12-08 ~12:35 to ~15:20; it came back on
+  its own or after a restart by the owner.)
 
 ## Next steps
 
+1. Owner: on :3010 as admin, open **Autopilot** (menu Recruit), turn it on
+   for the workspace, then on a campaign in Sourcing/Outreach "Set up
+   autopilot" (prepare mode, weekdays 08:00). With the Anthropic key it
+   searches LinkedIn via web search (AI quota) and drafts with Claude; the
+   drafts wait in Outreach. Automatic sending stays off unless he allows it
+   (then only the allowlisted profile is contacted automatically on :3010).
+2. Re-run the gate in the container `aria-gate:local` (node 22) at HEAD.
+3. Codex: adversarial review of d70fc286 (`_relay/codex-findings.md`),
+   priorities: kill switch / unwanted LinkedIn writes, runner stalls, authz.
+4. Autopilot follow-ups: GitHub-only campaigns never get drafts (GitHub
+   profiles rarely have a LinkedIn URL; drafts are LinkedIn only) -> email
+   drafts or LinkedIn lookup by name; GitHub queries do not rotate between
+   runs (second run "0 new"); manager email digest (`.scratch/autonomous-agents/issues/08`);
+   multi-instance safety (tick `busy` flag is per process) before Azure.
+5. Carried over from shift 478:
 1. Owner: on :3010 as admin, open **Users**: add a teammate, send the link
    (Copy message), set quotas. Reload the extension (v0.5.3).
 2. Microsoft SSO is not enabled on :3010: before turning it on anywhere,
@@ -115,9 +131,20 @@ status: users-page-quotas-invitations-extension-install-signup-off-on-3010
    `issues/03-azure-scale-out.md`.
 4. Carried over: Chrome extension address -> http://localhost:3010; ADR 0003
    review, DPO on the Odoo erasure rule, IT prerequisites.
-
+<!-- aria-sourcing-ad: account notes -->
 
 ## Decisions made (don't relitigate)
+
+- Owner 2026-12-08 (shift 479): admins turn Autopilot on/off for the whole
+  workspace. Agent choices within the ask (`.scratch/autopilot-product/spec.md`
+  section 4): the workspace switch and "allow automatic sending" are OFF by
+  default; default mode "Find and prepare messages" (drafts for approval;
+  approving sends, owner 2026-11-09); automatic mode needs the admin's
+  permission + paired LinkedIn + consent and falls back to approval when it
+  cannot send; AGENTS_LINKEDIN_ALLOWLIST limits automatic contacts only
+  (drafts for approval are not limited); schedules at an hour of the
+  owner's time zone, turning on runs once at once; first touch only.
+
 
 - Owner 2026-12-08 (shift 478): self sign-up is off; for now every account
   goes through an admin (Users page). Do not reopen `GOTRUE_DISABLE_SIGNUP`
@@ -291,8 +318,24 @@ status: users-page-quotas-invitations-extension-install-signup-off-on-3010
 - Tutorial never opens on its own (owner, 2026-11-02). Contact basis can be
   recorded on synthetic demo profiles (owner, 2026-11-02).
 
-
 ## Watch out
+
+- Autopilot (shift 479): every agent route and the tick need migration
+  0014 (`agent_workspace_policies`, `agent_runner_status`, new columns;
+  `contact_enabled` and `source_every_hours` were dropped). A new outbox
+  path for the agent must go through `agentMayQueue` (policy + approval +
+  delegation); `tests/linkedin-bridge.mts` greps it.
+- Autopilot needs the `agents` service running, not only AGENTS_ENABLED:
+  the pages say "Agents service not checking in" after 5 minutes.
+- The Autopilot page and card read the whole workspace_state on each GET
+  (polled every 30 s while visible).
+- Host node exists at /opt/homebrew/bin/node (v26; engines says 22.x) and
+  the host now has node_modules (`npm ci`, gitignored, not seen by the gate
+  container which mounts its own volume). Handy when Docker is down.
+- Two Claude sessions shared this worktree on 2026-12-08: migrations were
+  renumbered by agreement (0014 autopilot, 0015 account); commit only your
+  own files (`git apply --cached` for shared files like nav.ts).
+
 
 - Users page / quotas (shift 478): every Claude call for a signed-in user
   now reads `ai_user_spend` first. Without migration 0013 that read fails
