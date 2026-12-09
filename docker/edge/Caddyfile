@@ -1,0 +1,31 @@
+# ARIA TLS edge (docker-compose.prod.yml, profile "tls"): the only service that
+# faces the internet on a single-VM deployment. Caddy obtains and renews the
+# certificates itself (ports 80 and 443 must reach this host) and keeps them in
+# the edge_data volume. Skip this service when the platform already terminates
+# TLS (Azure Front Door / App Gateway, Traefik, nginx...): point that proxy at
+# app:3000 and gateway:8000 instead, with the same X-Real-IP rule.
+#
+# The site addresses are the public URLs themselves (https://host).
+{
+	admin off
+}
+
+(client_ip) {
+	# The app rate-limits by X-Real-IP first: overwrite whatever the client
+	# sent so it cannot pick its own bucket. Caddy already sets X-Forwarded-For
+	# from the connection and ignores the client's value.
+	header_up X-Real-IP {remote_host}
+}
+
+{$ARIA_APP_URL} {
+	encode zstd gzip
+	reverse_proxy app:3000 {
+		import client_ip
+	}
+}
+
+{$ARIA_API_URL} {
+	reverse_proxy gateway:8000 {
+		import client_ip
+	}
+}

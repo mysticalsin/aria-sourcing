@@ -10,10 +10,38 @@ DB_NAME="${DB_NAME:-postgres}"
 PGCONNECT_TIMEOUT="${PGCONNECT_TIMEOUT:-3}"
 export PGCONNECT_TIMEOUT
 
-ADMIN_EMAIL="admin@aria.local"
-# Seeded before the product rename; an existing volume still has this account.
+# ARIA_BOOTSTRAP_PROFILE=local (default): the local demo account
+# admin@aria.local with the public sample password, re-promoted on every start.
+# ARIA_BOOTSTRAP_PROFILE=production (docker-compose.prod.yml): the first admin
+# comes from ARIA_ADMIN_EMAIL / ARIA_ADMIN_PASSWORD (required, no default), is
+# created and promoted once, and is never touched again on later starts (an
+# admin can then change the password, demote or remove that account).
+PROFILE="${ARIA_BOOTSTRAP_PROFILE:-local}"
+case "$PROFILE" in
+  local)
+    ADMIN_EMAIL="${ARIA_ADMIN_EMAIL:-admin@aria.local}"
+    ADMIN_PW="${ARIA_ADMIN_PASSWORD:-${DEMO_ADMIN_PASSWORD:-admindemo123}}"
+    ;;
+  production)
+    ADMIN_EMAIL="${ARIA_ADMIN_EMAIL:?ARIA_ADMIN_EMAIL required (the first administrator)}"
+    ADMIN_PW="${ARIA_ADMIN_PASSWORD:?ARIA_ADMIN_PASSWORD required (the first administrator)}"
+    if [ "${#ADMIN_PW}" -lt 12 ] || [ "$ADMIN_PW" = "admindemo123" ]; then
+      echo "[bootstrap] ERROR: ARIA_ADMIN_PASSWORD must be at least 12 characters and not the demo password." >&2
+      exit 1
+    fi
+    ;;
+  *) echo "[bootstrap] ERROR: ARIA_BOOTSTRAP_PROFILE must be local or production." >&2; exit 1 ;;
+esac
+case "$ADMIN_EMAIL" in
+  *@*.*) ;;
+  *) echo "[bootstrap] ERROR: ARIA_ADMIN_EMAIL is not an email address." >&2; exit 1 ;;
+esac
+# The workspace the first admin belongs to: fixed id (CAREERS_WORKSPACE_ID
+# points at it), its sign-up domain defaults to the admin's email domain.
+WORKSPACE_NAME="${ARIA_WORKSPACE_NAME:-Aria Workspace}"
+WORKSPACE_DOMAIN="${ARIA_WORKSPACE_DOMAIN:-${ADMIN_EMAIL##*@}}"
+# Seeded before the product rename; an existing local volume still has this account.
 LEGACY_ADMIN_EMAIL="admin@hermes.local"
-ADMIN_PW="${DEMO_ADMIN_PASSWORD:-admindemo123}"
 
 
 psql_postgres() {
@@ -44,6 +72,7 @@ done
 echo "[bootstrap] applying app migrations..."
 /usr/local/bin/migrate.sh
 
+if [ "$PROFILE" = local ]; then
 echo "[bootstrap] renaming the pre-rename admin account if this volume has one..."
 curl -fsS -o /tmp/users.json "http://auth:9999/admin/users?per_page=1000"   -H "Authorization: Bearer ${SERVICE_ROLE_KEY:?SERVICE_ROLE_KEY required}"
 LEGACY_ID="$(jq -r --arg email "$LEGACY_ADMIN_EMAIL" '[.users[] | select(.email == $email) | .id][0] // empty' /tmp/users.json)"
@@ -61,6 +90,7 @@ update public.workspaces
    set name = 'Aria Workspace', allowed_domain = 'aria.local'
  where id = '00000000-0000-4000-8000-000000000001' and allowed_domain = 'hermes.local';
 SQL
+fi
 
 echo "[bootstrap] seeding login user $ADMIN_EMAIL via GoTrue admin API..."
 code="$(curl -s -o /tmp/seed.json -w "%{http_code}" -X POST "http://auth:9999/admin/users" \
@@ -68,8 +98,9 @@ code="$(curl -s -o /tmp/seed.json -w "%{http_code}" -X POST "http://auth:9999/ad
   -H "Content-Type: application/json" \
   --data-binary "$(jq -cn --arg email "$ADMIN_EMAIL" --arg password "$ADMIN_PW" '{email:$email,password:$password,email_confirm:true}')")"
 echo "[bootstrap]   GoTrue /admin/users -> HTTP $code"
+CREATED=""
 case "$code" in
-  200|201) echo "[bootstrap]   admin user created." ;;
+  200|201) CREATED=1; echo "[bootstrap]   admin user created." ;;
   422)
     echo "[bootstrap]   admin user already exists (ok)."
     curl -fsS -o /tmp/seed.json "http://auth:9999/admin/users?per_page=1000" \
@@ -84,22 +115,27 @@ ADMIN_ID="$(jq -er --arg email "$ADMIN_EMAIL" '
 ' /tmp/seed.json | head -n 1)"
 [ -n "$ADMIN_ID" ] || { echo "[bootstrap] ERROR: could not resolve the admin user id" >&2; exit 1; }
 
+if [ "$PROFILE" = production ] && [ -z "$CREATED" ]; then
+  echo "[bootstrap] $ADMIN_EMAIL already exists: left as it is (production profile)."
+else
 echo "[bootstrap] promoting $ADMIN_EMAIL to an admin profile..."
-psql_postgres -q -v admin_id="$ADMIN_ID" -v admin_email="$ADMIN_EMAIL" <<'SQL'
+psql_postgres -q -v admin_id="$ADMIN_ID" -v admin_email="$ADMIN_EMAIL" \
+  -v workspace_name="$WORKSPACE_NAME" -v workspace_domain="$WORKSPACE_DOMAIN" <<'SQL'
 -- Fixed id so docker-compose can point CAREERS_WORKSPACE_ID at it.
 insert into public.workspaces (id, name, allowed_domain)
-  values ('00000000-0000-4000-8000-000000000001', 'Aria Workspace', 'aria.local')
+  values ('00000000-0000-4000-8000-000000000001', :'workspace_name', :'workspace_domain')
   on conflict (allowed_domain) do nothing;
 
 insert into public.profiles (id, email, full_name, workspace_id, role)
   select :'admin_id'::uuid, :'admin_email', 'Admin', w.id, 'admin'
     from public.workspaces w
-   where w.allowed_domain = 'aria.local'
+   where w.allowed_domain = :'workspace_domain'
   on conflict (id) do update
     set role = 'admin',
         workspace_id = excluded.workspace_id,
         email = excluded.email;
 SQL
+fi
 
 echo "[bootstrap] reloading the PostgREST schema cache..."
 psql_postgres -q -c "notify pgrst, 'reload schema';"

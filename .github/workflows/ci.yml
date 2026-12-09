@@ -167,10 +167,60 @@ jobs:
           ARIA_BROWSER_CHANNEL: chrome
         run: npm run test:local-demo
 
+  deployment-stack:
+    name: Deployment stack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - name: Setup Node 22
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: "22"
+      - name: Refuse to start without secrets
+        run: |
+          if docker compose -f docker-compose.prod.yml --env-file /dev/null config -q 2>/dev/null; then
+            echo "::error::docker-compose.prod.yml accepted an empty environment"; exit 1
+          fi
+      - name: Generate a throwaway environment
+        run: |
+          node scripts/generate-prod-env.mjs --allow-http --out "$RUNNER_TEMP/prod.env" \
+            --app-url http://localhost:3200 --api-url http://localhost:54400 --admin-email ops@ci.example
+          printf 'APP_PORT=3200\nAPI_PORT=54400\nCOMPOSE_PROJECT_NAME=aria-ci\nARIA_RELEASE_SHA=%s\n' "$GITHUB_SHA" >> "$RUNNER_TEMP/prod.env"
+          docker compose -f docker-compose.prod.yml --env-file "$RUNNER_TEMP/prod.env" config -q
+      - name: Build the three images and start the hardened stack
+        run: |
+          docker compose -f docker-compose.prod.yml --env-file "$RUNNER_TEMP/prod.env" build
+          docker compose -f docker-compose.prod.yml --env-file "$RUNNER_TEMP/prod.env" up -d --wait --wait-timeout 600
+      - name: Check readiness, first admin, sign-up off, CORS and demo login
+        run: |
+          set -a; . "$RUNNER_TEMP/prod.env"; set +a
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3200/api/ready)" = 200
+          body="$(jq -cn --arg e "$ARIA_ADMIN_EMAIL" --arg p "$ARIA_ADMIN_PASSWORD" '{email:$e,password:$p}')"
+          token="$(curl -fsS -X POST 'http://localhost:54400/auth/v1/token?grant_type=password' -H "apikey: $ANON_KEY" -H 'Content-Type: application/json' --data-binary "$body" | jq -r .access_token)"
+          role="$(curl -fsS 'http://localhost:54400/rest/v1/profiles?select=role' -H "apikey: $ANON_KEY" -H "Authorization: Bearer $token" | jq -r '.[0].role')"
+          test "$role" = admin
+          curl -s -X POST http://localhost:54400/auth/v1/signup -H "apikey: $ANON_KEY" -H 'Content-Type: application/json' \
+            --data-binary '{"email":"x@ci.example","password":"aaaaaaaaaaaaaaaa"}' | grep -q signup_disabled
+          curl -s -o /dev/null -D - -X OPTIONS http://localhost:54400/rest/v1/workspaces -H 'Origin: https://evil.example' \
+            -H 'Access-Control-Request-Method: GET' | tr -d '\r' | grep -qix 'access-control-allow-origin: http://localhost:3200'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:3200/api/auth/demo-login)" = 404
+      - name: A second start is idempotent and leaves the admin alone
+        run: |
+          docker compose -f docker-compose.prod.yml --env-file "$RUNNER_TEMP/prod.env" up -d --wait --wait-timeout 600
+          docker compose -f docker-compose.prod.yml --env-file "$RUNNER_TEMP/prod.env" logs supabase-bootstrap | grep -q "left as it is"
+      - name: Logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.prod.yml --env-file "$RUNNER_TEMP/prod.env" logs --tail 80
+      - name: Remove the stack
+        if: always()
+        run: docker compose -f docker-compose.prod.yml --env-file "$RUNNER_TEMP/prod.env" down -v
+
   release-gate:
     name: Release gate
     if: always()
-    needs: [quality, dependency-audit, secret-scan, database-security, local-demo]
+    needs: [quality, dependency-audit, secret-scan, database-security, local-demo, deployment-stack]
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
@@ -182,8 +232,9 @@ jobs:
           SECRET_SCAN_RESULT: ${{ needs.secret-scan.result }}
           DATABASE_SECURITY_RESULT: ${{ needs.database-security.result }}
           LOCAL_DEMO_RESULT: ${{ needs.local-demo.result }}
+          DEPLOYMENT_STACK_RESULT: ${{ needs.deployment-stack.result }}
         run: |
-          if [ "$QUALITY_RESULT" != success ] || [ "$AUDIT_RESULT" != success ] || [ "$SECRET_SCAN_RESULT" != success ] || [ "$DATABASE_SECURITY_RESULT" != success ] || [ "$LOCAL_DEMO_RESULT" != success ]; then
-            echo "::error::release gate failed: quality=$QUALITY_RESULT audit=$AUDIT_RESULT secret_scan=$SECRET_SCAN_RESULT database_security=$DATABASE_SECURITY_RESULT local_demo=$LOCAL_DEMO_RESULT"
+          if [ "$QUALITY_RESULT" != success ] || [ "$AUDIT_RESULT" != success ] || [ "$SECRET_SCAN_RESULT" != success ] || [ "$DATABASE_SECURITY_RESULT" != success ] || [ "$LOCAL_DEMO_RESULT" != success ] || [ "$DEPLOYMENT_STACK_RESULT" != success ]; then
+            echo "::error::release gate failed: quality=$QUALITY_RESULT audit=$AUDIT_RESULT secret_scan=$SECRET_SCAN_RESULT database_security=$DATABASE_SECURITY_RESULT local_demo=$LOCAL_DEMO_RESULT deployment_stack=$DEPLOYMENT_STACK_RESULT"
             exit 1
           fi

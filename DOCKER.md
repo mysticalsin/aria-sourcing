@@ -58,6 +58,12 @@ REST; every other path answers 404. Each permanent service keeps at most 30 MB
 of logs (3 rotated files of 10 MB). See
 [the infrastructure decision](docs/adr/0001-local-runtime-and-azure-target.md).
 
+The two jobs run the bootstrap image (`docker/bootstrap/Dockerfile`), which
+carries the role and migration SQL; this local stack mounts `supabase/migrations`
+over it so a new migration applies without a rebuild. The gateway's Caddyfile is
+baked into its image (`docker/gateway/Dockerfile`): after editing it, start with
+`--build`.
+
 The bootstrap job ends with `docker/bootstrap/gateway-check.sh`: through the
 gateway, a missing or unknown key must get 401, the anon key must reach
 PostgREST and GoTrue, a bare service key must become the bearer, a session
@@ -163,10 +169,11 @@ acceptance stack at the end. Never point it at a working database.
 ## Beyond the local stack
 
 This Compose file is local-only: public sample JWTs, a seeded admin, loopback
-ports. There is no production deployment; the app will be self-hosted later and
-the target is not chosen. The standalone app image is reusable. Before any
-shared deployment, prepare a separate configuration with rotated secrets, no
-seeded login, HTTPS origins, image digests, and tested database and key backups.
+ports. Deployments use `docker-compose.prod.yml` with a generated `.env`: every
+secret required, no seeded demo login, HTTPS origins, hardened containers. Both
+files build the same three images (app, bootstrap, gateway). See
+[DEPLOYMENT.md](DEPLOYMENT.md). The app refuses to start off localhost with this
+file's sample keys.
 [ADR 0001](docs/adr/0001-local-runtime-and-azure-target.md) records what was
 studied for Azure, including why Azure PostgreSQL Flexible Server is not a
 drop-in database for the current bootstrap.

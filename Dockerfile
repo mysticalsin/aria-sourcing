@@ -15,21 +15,33 @@ USER node
 EXPOSE 3000
 CMD ["node", "scripts/container-runtime.mjs", "--development"]
 
+# Next.js compiles every NEXT_PUBLIC_* value into the bundle: the image is built
+# for one environment (its public URLs and anon key), and the runtime refuses to
+# start with different ones (scripts/container-runtime.mjs). Demo switches
+# (NEXT_PUBLIC_ENABLE_DEMO_LOGIN...) are deliberately not build arguments.
 FROM dependencies AS builder
 ARG NEXT_PUBLIC_SUPABASE_URL=http://localhost:54321
 ARG NEXT_PUBLIC_SUPABASE_ANON_KEY
 ARG NEXT_PUBLIC_APP_URL=http://localhost:3000
+ARG NEXT_PUBLIC_ALLOWED_EMAIL_DOMAIN=
+ARG NEXT_PUBLIC_ENABLE_AZURE_LOGIN=false
 ARG ARIA_RELEASE_SHA
 ENV NODE_ENV=production \
     NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL \
     NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY \
-    NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL
+    NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL \
+    NEXT_PUBLIC_ALLOWED_EMAIL_DOMAIN=$NEXT_PUBLIC_ALLOWED_EMAIL_DOMAIN \
+    NEXT_PUBLIC_ENABLE_AZURE_LOGIN=$NEXT_PUBLIC_ENABLE_AZURE_LOGIN
 COPY . .
 RUN --mount=type=cache,target=/app/.next/cache \
     ARIA_RELEASE_SHA="$ARIA_RELEASE_SHA" node scripts/build-container-metadata.mjs \
     && npm run build
 
 FROM node:22-bookworm-slim AS runtime
+ARG ARIA_RELEASE_SHA
+LABEL org.opencontainers.image.title="aria-sourcing-app" \
+      org.opencontainers.image.description="ARIA recruiting console (Next.js standalone server) and autopilot runner" \
+      org.opencontainers.image.revision="${ARIA_RELEASE_SHA}"
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
 COPY --from=builder --chown=node:node /app/.next/standalone ./

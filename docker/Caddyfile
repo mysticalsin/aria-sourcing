@@ -3,6 +3,9 @@
 # replaces, it requires the anon or service key on every API call, turns a bare
 # key into the Authorization bearer, and answers CORS. Nothing else is routed.
 # Upstreams default to the compose service names; tests can point them elsewhere.
+# CORS_ALLOW_ORIGIN (default "*", the local stack) is the app's public origin in
+# a deployment (docker-compose.prod.yml), so only the ARIA web app may call the
+# API from a browser.
 {
 	admin off
 	auto_https off
@@ -37,7 +40,7 @@
 		# A CORS preflight carries no key: answer it before the key check.
 		@preflight method OPTIONS
 		header @preflight {
-			Access-Control-Allow-Origin "*"
+			Access-Control-Allow-Origin "{$CORS_ALLOW_ORIGIN:*}"
 			Access-Control-Allow-Methods "GET, HEAD, PUT, PATCH, POST, DELETE, OPTIONS"
 			Access-Control-Allow-Headers "{http.request.header.Access-Control-Request-Headers}"
 			Access-Control-Max-Age "3600"
@@ -54,7 +57,7 @@
 			not query apikey={$SUPABASE_SERVICE_KEY}
 		}
 		header @missingKey {
-			Access-Control-Allow-Origin "*"
+			Access-Control-Allow-Origin "{$CORS_ALLOW_ORIGIN:*}"
 			Content-Type "application/json"
 		}
 		respond @missingKey `{"message":"Invalid authentication credentials"}` 401
@@ -68,13 +71,13 @@
 
 		handle_path /auth/v1/* {
 			reverse_proxy {$AUTH_UPSTREAM:auth:9999} {
-				header_down Access-Control-Allow-Origin "*"
+				header_down Access-Control-Allow-Origin "{$CORS_ALLOW_ORIGIN:*}"
 				import upstream_resilience
 			}
 		}
 		handle_path /rest/v1/* {
 			reverse_proxy {$REST_UPSTREAM:rest:3000} {
-				header_down Access-Control-Allow-Origin "*"
+				header_down Access-Control-Allow-Origin "{$CORS_ALLOW_ORIGIN:*}"
 				import upstream_resilience
 			}
 		}
@@ -84,7 +87,7 @@
 	# An upstream that is down answers 502/504 with the CORS header, so the
 	# browser shows the real status instead of an opaque CORS failure.
 	handle_errors {
-		header Access-Control-Allow-Origin "*"
+		header Access-Control-Allow-Origin "{$CORS_ALLOW_ORIGIN:*}"
 		header Content-Type "application/json"
 		respond `{"message":"API gateway: {err.status_code} {err.status_text}"}`
 	}

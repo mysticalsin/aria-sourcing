@@ -28,7 +28,9 @@ supabase/.temp
 *.md
 !README.md
 
-# --- Fly/Vercel production build hygiene ---
+# Deployment environment files (.env, .env.app) are covered by .env* above.
+
+# --- Production build hygiene ---
 # NOTE: .dockerignore treats a trailing "# ..." on a pattern line as part of the
 # literal pattern, so every comment stays on its own line.
 # CRITICAL (secret leak): Dockerfile.prod does `COPY . .`; keep Fly secrets OUT of the image.
@@ -53,7 +55,7 @@ scratchpad
 # infra config (not needed at app runtime)
 Dockerfile.prod
 docker-compose.yml
-docker-compose.dev.yml
+docker-compose.*.yml
 build-metadata.json
 fly.*.toml
 .dockerignore

@@ -72,9 +72,14 @@ probe /auth/v1/.well-known/jwks.json
 { [ "$code" -ge 200 ] && [ "$code" -lt 500 ] && [ "$code" != 401 ]; } || fail "GoTrue JWKS is open without a key"
 pass "GoTrue JWKS is open without a key"
 
-probe /rest/v1/workspaces -X OPTIONS -H "Origin: http://localhost:3000" \
+# The gateway answers with CORS_ALLOW_ORIGIN: "*" on the local stack, the app's
+# origin in a deployment (docker-compose.prod.yml passes it here too).
+CORS_ORIGIN="${CORS_ALLOW_ORIGIN:-*}"
+PREFLIGHT_ORIGIN="http://localhost:3000"
+[ "$CORS_ORIGIN" = "*" ] || PREFLIGHT_ORIGIN="$CORS_ORIGIN"
+probe /rest/v1/workspaces -X OPTIONS -H "Origin: $PREFLIGHT_ORIGIN" \
   -H "Access-Control-Request-Method: GET" -H "Access-Control-Request-Headers: apikey, authorization"
-{ [ "$code" = 204 ] && grep -qi '^access-control-allow-origin: \*' "$HEADERS" \
+{ [ "$code" = 204 ] && tr -d '\r' < "$HEADERS" | grep -qixF "access-control-allow-origin: $CORS_ORIGIN" \
   && grep -qi '^access-control-allow-headers: apikey, authorization' "$HEADERS"; } || fail "CORS preflight is answered"
 pass "CORS preflight is answered"
 

@@ -6,11 +6,11 @@
 #   Stop:   docker compose down              (keeps the database in the db_data volume)
 #   Reset:  docker compose down -v           (wipes the database; next up re-seeds)
 #
-# Log in at http://localhost:3000 with the one-click "admin / admin" shortcut, or the
-# email form: admin@aria.local / admindemo123.
+# Log in at http://localhost:3000 with admin@aria.local / admindemo123.
 #
 # The keys below are the PUBLIC supabase sample keys — fine for a local stack only.
-# For any non-local use, regenerate JWT_SECRET + the anon/service JWTs and override them.
+# Not for a deployment: use docker-compose.prod.yml (DEPLOYMENT.md), which takes
+# every secret from a generated .env and seeds no demo account.
 # =============================================================================
 name: aria-sourcing
 
@@ -29,6 +29,11 @@ x-keys:
   agent_runner_secret: &agent_runner_secret "local_agent_runner_secret_00000000000000000000"
   anon_key: &anon_key "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyAgCiAgICAicm9sZSI6ICJhbm9uIiwKICAgICJpc3MiOiAic3VwYWJhc2UtZGVtbyIsCiAgICAiaWF0IjogMTY0MTc2OTIwMCwKICAgICJleHAiOiAxNzk5NTM1NjAwCn0.dc_X5iR_VP_qT0zsiyj_I_OZ2T9FtRU2BBNWN8Bu4GE" # gitleaks:allow -- public Supabase local-demo JWT
   service_key: &service_key "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyAgCiAgICAicm9sZSI6ICJzZXJ2aWNlX3JvbGUiLAogICAgImlzcyI6ICJzdXBhYmFzZS1kZW1vIiwKICAgICJpYXQiOiAxNjQxNzY5MjAwLAogICAgImV4cCI6IDE3OTk1MzU2MDAKfQ.DaYlNEoUrrEn2Ig7tqibS-PHK5vgusbcbo7X36XVt4Q" # gitleaks:allow -- public Supabase local-demo JWT
+
+# The one-shot jobs image (db-init, supabase-bootstrap), built from the repo root.
+x-bootstrap-build: &bootstrap_build
+  context: .
+  dockerfile: docker/bootstrap/Dockerfile
 
 # Bounded logs for the long-running services (json-file grows forever otherwise).
 x-logging: &logging
@@ -69,7 +74,7 @@ services:
 
   # ---- One-shot owner reconciliation BEFORE GoTrue and PostgREST start --------------
   db-init:
-    image: supabase/postgres:17.6.1.136
+    build: *bootstrap_build
     depends_on:
       db:
         condition: service_healthy
@@ -81,20 +86,8 @@ services:
       AUTHENTICATOR_TARGET_PASSWORD: *rest_password
       JWT_SECRET: *jwt_secret
       JWT_EXP: *jwt_exp
-    volumes:
-      - ./docker/bootstrap/supabase-admin-reconciliation.sql:/opt/aria/supabase-admin-reconciliation.sql:ro
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - 'owner_password="";
-         attempt=0;
-         until [ -n "$$owner_password" ]; do
-           if PGPASSWORD="$$SUPABASE_ADMIN_CURRENT_PASSWORD" psql -X -w -h db -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -qc "select 1" >/dev/null 2>&1; then owner_password="$$SUPABASE_ADMIN_CURRENT_PASSWORD";
-           elif PGPASSWORD="$$SUPABASE_ADMIN_TARGET_PASSWORD" psql -X -w -h db -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -qc "select 1" >/dev/null 2>&1; then owner_password="$$SUPABASE_ADMIN_TARGET_PASSWORD";
-           else attempt=$$((attempt + 1));
-             if [ "$$attempt" -ge 60 ]; then echo "[db-init] No configured owner credential works; preserve the database volume and check its credentials." >&2; exit 1; fi;
-             sleep 2; fi;
-         done;
-         PGPASSWORD="$$owner_password" psql -X -w -h db -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -q -f /opt/aria/supabase-admin-reconciliation.sql'
+    # docker/bootstrap/db-init.sh; the reconciliation SQL is in the image.
+    entrypoint: ["/usr/local/bin/db-init.sh"]
     restart: "no"
 
   # ---- GoTrue (email+password auth, JWT issuance) -----------------------------------
@@ -167,7 +160,10 @@ services:
 
   # ---- API gateway (Caddy): the one origin supabase-js wants for /auth/v1 + /rest/v1 --
   gateway:
-    image: caddy:2.11.7-alpine
+    # caddy:2.11.7-alpine with docker/Caddyfile baked in (docker/gateway/Dockerfile).
+    build:
+      context: ./docker
+      dockerfile: gateway/Dockerfile
     restart: unless-stopped
     depends_on:
       auth:
@@ -179,8 +175,6 @@ services:
     environment:
       SUPABASE_ANON_KEY: *anon_key
       SUPABASE_SERVICE_KEY: *service_key
-    volumes:
-      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
     logging: *logging
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8000/gateway-health"]
@@ -192,8 +186,7 @@ services:
 
   # ---- One-shot: apply every numbered app migration (after GoTrue) + seed/promote admin ------
   supabase-bootstrap:
-    build:
-      context: ./docker/bootstrap
+    build: *bootstrap_build
     depends_on:
       db:
         condition: service_healthy
@@ -212,6 +205,8 @@ services:
       SERVICE_ROLE_KEY: *service_key
       SUPABASE_ANON_KEY: *anon_key
       DEMO_ADMIN_PASSWORD: *demo_admin_pw
+    # The image carries the migrations; this mount applies the working tree's
+    # ones without a rebuild (local stack only).
     volumes:
       - ./supabase/migrations:/migrations:ro
     restart: "no"

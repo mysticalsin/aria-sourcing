@@ -55,17 +55,29 @@ ok(
 
 /* ---- Compose wiring ------------------------------------------------------ */
 
-ok("the gateway image is pinned", /image: caddy:\d+\.\d+\.\d+-alpine/.test(gatewayBlock));
+const gatewayDockerfile = source("docker/gateway/Dockerfile");
+ok("the gateway image is pinned", /^FROM caddy:\d+\.\d+\.\d+-alpine$/m.test(gatewayDockerfile));
 ok("the gateway binds to loopback only", gatewayBlock.includes('- "127.0.0.1:${API_PORT:-54321}:8000"'));
 ok("the gateway receives the keys it checks", gatewayBlock.includes("SUPABASE_ANON_KEY: *anon_key") && gatewayBlock.includes("SUPABASE_SERVICE_KEY: *service_key"));
-ok("the Caddyfile is mounted read-only", gatewayBlock.includes("./docker/Caddyfile:/etc/caddy/Caddyfile:ro"));
+ok(
+  "the Caddyfile is baked into the gateway image (no host mount)",
+  gatewayDockerfile.includes("COPY Caddyfile /etc/caddy/Caddyfile") &&
+    gatewayBlock.includes("dockerfile: gateway/Dockerfile") &&
+    !gatewayBlock.includes("volumes:"),
+);
+ok("the local stack keeps CORS open to any origin (loopback only)", !gatewayBlock.includes("CORS_ALLOW_ORIGIN"));
 ok("the app server reaches Supabase through the gateway", compose.includes("SUPABASE_URL: http://gateway:8000"));
 ok("the browser and GoTrue use the same public API port", (compose.match(/http:\/\/localhost:\$\{API_PORT:-54321\}/g) ?? []).length === 3);
 // db, auth, rest, gateway, app, and the agents runner (ADR 0002).
 ok("every long-running service has bounded logs", (compose.match(/logging: \*logging/g) ?? []).length === 6);
 ok(
   "an upstream failure keeps the CORS header",
-  /handle_errors \{\s*header Access-Control-Allow-Origin "\*"/.test(caddyfile),
+  /handle_errors \{\s*header Access-Control-Allow-Origin "\{\$CORS_ALLOW_ORIGIN:\*\}"/.test(caddyfile),
+);
+ok(
+  "every CORS answer uses the configured origin",
+  (caddyfile.match(/Access-Control-Allow-Origin "\{\$CORS_ALLOW_ORIGIN:\*\}"/g) ?? []).length === 5 &&
+    !caddyfile.includes('Access-Control-Allow-Origin "*"'),
 );
 
 /* ---- The contract is proven on every `up` and by demo:doctor ------------- */
@@ -75,7 +87,7 @@ const gatewayCheck = source("docker/bootstrap/gateway-check.sh");
 ok("bootstrap waits for a healthy gateway", /gateway:\s*condition: service_healthy/.test(bootstrapBlock));
 ok("bootstrap receives both keys", bootstrapBlock.includes("SUPABASE_ANON_KEY: *anon_key") && bootstrapBlock.includes("SERVICE_ROLE_KEY: *service_key"));
 ok("bootstrap ends with the gateway check", source("docker/bootstrap/run.sh").includes("/usr/local/bin/gateway-check.sh"));
-ok("the bootstrap image ships the gateway check", source("docker/bootstrap/Dockerfile").includes("COPY gateway-check.sh /usr/local/bin/gateway-check.sh"));
+ok("the bootstrap image ships the gateway check", source("docker/bootstrap/Dockerfile").includes("COPY docker/bootstrap/gateway-check.sh /usr/local/bin/gateway-check.sh"));
 ok("the gateway check covers the contract", [
   "REST without a key is refused",
   "REST with an unknown key is refused",
