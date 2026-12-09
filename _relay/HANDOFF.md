@@ -25,9 +25,15 @@ status: audit-limits-closed-session-csp-ratelimit-webhooks
   403, My account password change keeps the session, 21 nonced scripts,
   0 CSP violations on 6 pages, shared rate limit 429 across 11 addresses
   and after an app restart, webhook replay 409 / stale 401.
-- :3010 (`aria-odoo-e2e`) NOT rebuilt: still the shift-479 image. Its
-  next rebuild applies migration 0016 and switches the browser to the
-  server routes (see Watch out).
+- :3010 (`aria-odoo-e2e`) rebuilt at d4ad9ec8 (owner ask, 2026-12-09):
+  `up -d --build` with docker-compose.3010.local.yml; migration 0016
+  applied; app, agents, gateway (now the built image), db-init and
+  bootstrap recreated; db, auth, rest untouched. Override flags kept
+  (Odoo, bridge, agents, allowlist, encryption key). Smoke as
+  admin@aria.local, read only: workspace ready (1 campaign, 6 candidates),
+  httpOnly session, nonce CSP, /campaigns /candidates /linkedin
+  /autopilot /settings 200, no CSP violation, no page error. Backup taken
+  first: `backups/aria-3010-before-shift481-20261209-1444.dump`.
 - Open Codex findings unchanged (8).
 
 ## Done this shift
@@ -56,9 +62,8 @@ status: audit-limits-closed-session-csp-ratelimit-webhooks
 ## Next steps
 
 0. Shift 481:
-   a. Owner, when he next rebuilds :3010 (`up -d --build`, project
-      aria-odoo-e2e, his override): migration 0016 applies; open tabs must
-      reload once (the old browser client is gone); sign in again if asked.
+   a. Owner: reload open :3010 tabs once (the old browser client is gone);
+      sign in again if asked. The extension pairing is unaffected.
    b. Codex: adversarial review of 2b2307c8, cf6b4fe3, 81b4d29c
       (priorities: /api/workspace PUT authz and size, /api/auth/password
       throttling, proxy CSP on every page path, webhook replay window).
