@@ -1,91 +1,94 @@
 ---
 project: MSourcing / ARIA
-shift: 479
+shift: 480
 agent: claude-code
 updated: 2026-12-09
-status: autopilot-product-and-admin-switch-on-3010
+status: pre-audit-security-pass-and-deployment-stack
 ---
 
-# Handoff - Shift 479
+# Handoff - Shift 480
 
 ## Current state
 
-- Branch `mbe-branch`, pushed. Shift-479 commits: `d70fc286`
-  feat(autopilot) (this baton's work) and `2bc43af2` feat(account) (My
-  account, by the parallel session aria-sourcing-ad).
-- Autopilot gate: green on an isolated tree holding only d70fc286 (host
-  node 26 at /opt/homebrew/bin, `npm ci` on the host; Docker was frozen at
-  the time): `npm run typecheck && npm run typecheck:tests && npm test`.
-  Not yet re-run in the `aria-gate:local` container (node 22).
-- :3010 (`aria-odoo-e2e`) healthy at 2bc43af2: migrations 0014
-  (`0014_autopilot_product.sql`) and 0015 (account) applied; app recreated;
-  the `agents` service now RUNS on :3010 (`up -d --no-deps agents`; it was
-  never started before, so the autopilot had never run there). Heartbeat in
-  `agent_runner_status`.
-- Gitignored `docker-compose.3010.local.yml` now sets on app:
-  `AGENTS_ENABLED: "true"` and `AGENTS_LINKEDIN_ALLOWLIST` (the .env.local
-  value; owner rule 2026-11-12).
-- The owner's workspace on :3010: Autopilot is OFF (no policy row = off) and
-  has no autopilot. Nothing runs until an admin turns it on.
-- E2E on :3010 (Playwright `aria-demo:local`, throwaway admin
-  `ap-admin@autopilot-e2e.test`, seed state injected, all deleted after):
-  admin turns the workspace switch on; campaign card "Set up autopilot";
-  automatic mode greyed out ("Your admin has not allowed automatic
-  sending"); turned on in prepare mode at 60+; the runner searched at once
-  (GitHub, 10 new), then again at 08:00 the next morning on schedule;
-  3 picks (62, 60, 60) got LinkedIn drafts in Outreach ("Needs Approval");
-  Autopilot page shows status, numbers, activity; Turn off and the admin
-  pause work (no active run left); phone layout checked. No Claude call,
-  no LinkedIn write, $0 AI.
-- Independent review subagent of d70fc286 could not run (API rate/weekly
-  limit). Codex review of d70fc286 is still wanted (see Next steps).
+- Branch `mbe-branch`. Shift-480 commits on top of `6ae1671d`: `198f8865`
+  chore(deps) next 16.4.6, `ab129bd7` fix(sourcing) hooks order,
+  `632e6f80` fix(security) pre-audit pass, `a33a5499` feat(deploy)
+  deployment stack, then this relay commit; all pushed to origin/mbe-branch.
+- Gate green in `aria-gate:local` (node 22) on the full change set:
+  `npm run typecheck && npm run typecheck:tests && npm test && npm run lint`
+  (lint: 0 errors, 6 pre-existing warnings). `npm audit`: 0 vulnerabilities.
+- Deployment stack verified on OrbStack (project `aria-prodcheck`, ports
+  3200/54400, `.env` from `scripts/generate-prod-env.mjs --allow-http`):
+  all services healthy with cap_drop ALL / read-only / no-new-privileges;
+  admin signed in through Playwright, /campaigns /users /account /autopilot
+  200, extension download 200, sign-up refused, CORS answers only the app
+  origin, demo-login 404, no DB port, second `up` left the admin alone,
+  `pg_dump` backup OK. Stack and images removed afterwards.
+- Local stack (`docker-compose.yml`) re-verified on a throwaway project
+  (`aria-localcheck`, 3300/54500): migrations, gateway contract, ready 200,
+  admin@aria.local / admindemo123 sign-in. Removed afterwards.
+- :3010 (`aria-odoo-e2e`) untouched this shift; still at the shift-479
+  image. Its next `up --build` builds the new bootstrap/gateway images
+  (project-named, no shared tag).
+- Shift 479 state unchanged: Autopilot (d70fc286) and My account (2bc43af2)
+  on :3010; Codex review of d70fc286 still wanted.
 - Open Codex findings unchanged (8, pre-existing: key rotations, DPO, Azure).
-- My account (aria-sourcing-ad; 2bc43af2 + the fix commit after it): /account
-  from the user menu. E2E on :3010 (throwaway users-e2e.test admin, deleted
-  afterwards): name and job title saved (menu shows the title), a 600x400
-  image uploaded and cropped to a 256 px square (served immutable while its
-  version holds), photo and title on the Users page, a wrong current
-  password refused then the change accepted with this browser still signed
-  in, photo removed, phone layout, "Sign out everywhere", old password
-  refused and new one accepted. Migration 0015 applied on :3010.
 
 ## Done this shift
 
-- Owner 2026-12-08 (French): "audit the autopilot, fix it, make it a reliable,
-  well-designed product that makes recruiters proactive; admins turn it on
-  or off globally". Audit (A1-A14) + spec: `.scratch/autopilot-product/spec.md`.
-  Description: `docs/autopilot.md`; ADR 0002 has an update section.
-- Fixed: a throwing contact row or campaign no longer stalls the whole
-  runner (per-row retries x3, per-campaign back-off, run closed after 5
-  errors); transient owner/server conditions no longer burn picks (the
-  message falls back to the approval queue); turned off / revoked / paused
-  autopilots close their durable run (was stuck "active", blocking manual
-  scans); revoke now turns the owner's autopilots off; kill switch cancels
-  unsent agent LinkedIn writes (routes at once, and every tick re-checks);
-  enable validates campaign, policy, LinkedIn pairing, consent; picks wait
-  for the owner's full profile reads (2 h max); runner heartbeat.
-- Product: modes source / review (default) / auto; schedules (daily,
-  weekdays, Mon+Thu, weekly) at an hour of the owner's time zone; prepare
-  mode stops picking at 2 x contacts-per-run drafts waiting; Autopilot page
-  (`/autopilot`, nav Recruit, `src/components/agents/autopilot-dashboard.tsx`)
-  with the admin switch, "allow automatic sending", daily cap; redesigned
-  campaign card (`campaign-autopilot-card.tsx`).
-- Code: `src/lib/agents/autopilot-model.ts` (pure rules, schedule math),
-  `tick.ts` (rewritten), `server/control.ts` (policy, heartbeat, kill
-  switch), `server/view.ts`, routes `/api/agent/autopilot`,
-  `/api/agent/overview` (POST = admin policy), `linkedin-bridge/agent.ts`
-  (`agentMayQueue` also requires the policy and mode "auto";
-  `agentCancelQueued`, `agentQueueRunReads`, `agentKnownRelationship`).
-  Tests: `tests/agents-autopilot.mts` (33), bridge invariant updated.
-- My account page (aria-sourcing-ad, 2bc43af2): see its own notes.
+- Owner 2026-12-09 (French): an external security audit is coming and the
+  app goes into deployment pipelines. Two asks: (1) fix the obvious
+  security issues so the audit does not raise them; (2) make the Docker
+  images coherent, with a docker-compose for deployment, to simplify the
+  handoff.
+- Security (632e6f80), from two read-only review subagents (all routes +
+  proxy; secrets/config/deps), each finding checked in the code first:
+  login open redirect (`/\t/host`), member-writable aiSettings -> "local"
+  provider SSRF in /api/sourcing-agent (now manage_providers only),
+  verify-domain accepted any domain, client-sent X-Real-IP bypassed rate
+  limits (now `TRUST_X_REAL_IP=true` only), unbounded chunked photo upload,
+  logout CSRF over cross-site GET, demo login with a real backend in prod
+  now also needs `ARIA_SYNTHETIC_DATA_ONLY=true`, route-handler redirects
+  built on req.url went to http://0.0.0.0:3000 in the container (now
+  `redirectOrigin`, public URL), container refuses sample keys and
+  ARIA_LOCAL_DEMO off localhost, .gitignore `*.local.*` + `.demo-downloads/`.
+- Hooks bug (ab129bd7): campaign-sourcing-panel called useRef/useEffect
+  after an early return; `npm run lint` failed on it at HEAD already.
+- Deployment (a33a5499): `docker-compose.prod.yml`, `.env.production.example`,
+  `.env.app.example`, `scripts/generate-prod-env.mjs`, `DEPLOYMENT.md`,
+  `docker/gateway/Dockerfile` (+ `docker/edge/Caddyfile`, tls profile),
+  bootstrap image self-contained (`docker/bootstrap/db-init.sh`, migrations
+  and SQL baked), run.sh "production" profile (ARIA_ADMIN_EMAIL/PASSWORD,
+  created once), Caddyfile CORS origin `{$CORS_ALLOW_ORIGIN:*}`, CI job
+  "Deployment stack" in the release gate, tests/deployment-contract.mts.
+  Azure runbook and DOCKER.md/SECURITY.md point at DEPLOYMENT.md.
 
 ## Blockers
 
-- None. (Docker/OrbStack froze 2026-12-08 ~12:35 to ~15:20; it came back on
-  its own or after a restart by the owner.)
+- None.
 
 ## Next steps
 
+0. Shift 480 (deployment/security):
+   a. Watch the first CI run of job "Deployment stack" on GitHub (it builds
+      the three images on ubuntu-24.04; the local check ran on OrbStack).
+   b. Codex: adversarial review of 632e6f80 and a33a5499
+      (`_relay/codex-findings.md`): signout cross-site rule, redirectOrigin,
+      sourcing-agent local-provider gate, docker-compose.prod.yml secrets and
+      hardening, run.sh production profile.
+   c. Not fixed, documented as accepted limits in DEPLOYMENT.md "Security
+      posture" (tell the auditors up front): CSP 'unsafe-inline' scripts
+      (nonce CSP needs dynamic rendering everywhere), JS-readable Supabase
+      session cookie, in-memory rate limits (one app replica), webhook
+      replay relies on provider ids. Also reviewed and left: Odoo address
+      check reaches private hosts (admin only), some provider error text
+      returned to admins, /api/ready shows the release SHA, extension
+      `optional_host_permissions: https://*/*`.
+   d. Owner: the 3 credential findings in codex-findings (ElevenLabs, Fly,
+      GitHub CLI) need revocation proof before the audit; the Fly incident
+      file still says `open-containment`.
+   e. Owner/IT: pick the deployment target; give the pipeline team
+      DEPLOYMENT.md. One app image per environment (NEXT_PUBLIC_* baked).
 1. Owner: on :3010 as admin, open **Autopilot** (menu Recruit), turn it on
    for the workspace, then on a campaign in Sourcing/Outreach "Set up
    autopilot" (prepare mode, weekdays 08:00). With the Anthropic key it
@@ -143,6 +146,13 @@ status: autopilot-product-and-admin-switch-on-3010
    only); an admin may want to edit a teammate's job title from Users.
 
 ## Decisions made (don't relitigate)
+
+- Shift 480 design choices (agent, within the owner's 2026-12-09 ask):
+  `docker-compose.yml` stays the local demo (sample keys, loopback, mounts
+  migrations); deployments use `docker-compose.prod.yml` with a generated
+  `.env` and no secret defaults. Both build the same three images (app,
+  bootstrap, gateway). Two public origins (app and API) in a deployment.
+  The first admin of a deployment is created once and never re-promoted.
 
 - Owner 2026-12-08: each person manages their own account (/account):
   name, job title, photo, password, sessions; they see their AI quota but
@@ -332,6 +342,20 @@ status: autopilot-product-and-admin-switch-on-3010
   recorded on synthetic demo profiles (owner, 2026-11-02).
 
 ## Watch out
+
+- Shift 480: tests that need a separate rate-limit bucket per request send
+  `x-forwarded-for` (x-real-ip is ignored unless TRUST_X_REAL_IP=true).
+- Route handlers must build redirects with `redirectOrigin(req.url)`
+  (src/lib/server/public-url.ts), never on req.url: in the container it is
+  http://0.0.0.0:3000. Middleware (proxy.ts) redirects are fine (relative).
+- The caddy binary carries a file capability; under `cap_drop: ALL` it
+  cannot exec ("operation not permitted") unless the image strips it
+  (`setcap -r`, docker/gateway/Dockerfile).
+- The Caddyfile is baked into the gateway image now: after editing it, `up
+  --build` (also on :3010). Migrations are baked into the bootstrap image;
+  the local compose still mounts `supabase/migrations` over them.
+- Next page files may export only Next's names: put helpers in src/lib
+  (safeRedirect lives in src/lib/safe-redirect.ts).
 
 - My account: a GoTrue admin password update (`updateUserById({password})`)
   ends EVERY session of that user, the caller's included; the account page
