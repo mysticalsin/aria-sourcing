@@ -1,67 +1,53 @@
 ---
 project: MSourcing / ARIA
-shift: 480
+shift: 481
 agent: claude-code
 updated: 2026-12-09
-status: pre-audit-security-pass-and-deployment-stack
+status: audit-limits-closed-session-csp-ratelimit-webhooks
 ---
 
-# Handoff - Shift 480
+# Handoff - Shift 481
 
 ## Current state
 
-- Branch `mbe-branch`. Shift-480 commits on top of `6ae1671d`: `198f8865`
-  chore(deps) next 16.4.6, `ab129bd7` fix(sourcing) hooks order,
-  `632e6f80` fix(security) pre-audit pass, `a33a5499` feat(deploy)
-  deployment stack, then this relay commit; all pushed to origin/mbe-branch.
-- Gate green in `aria-gate:local` (node 22) on the full change set:
-  `npm run typecheck && npm run typecheck:tests && npm test && npm run lint`
-  (lint: 0 errors, 6 pre-existing warnings). `npm audit`: 0 vulnerabilities.
-- Deployment stack verified on OrbStack (project `aria-prodcheck`, ports
-  3200/54400, `.env` from `scripts/generate-prod-env.mjs --allow-http`):
-  all services healthy with cap_drop ALL / read-only / no-new-privileges;
-  admin signed in through Playwright, /campaigns /users /account /autopilot
-  200, extension download 200, sign-up refused, CORS answers only the app
-  origin, demo-login 404, no DB port, second `up` left the admin alone,
-  `pg_dump` backup OK. Stack and images removed afterwards.
-- Local stack (`docker-compose.yml`) re-verified on a throwaway project
-  (`aria-localcheck`, 3300/54500): migrations, gateway contract, ready 200,
-  admin@aria.local / admindemo123 sign-in. Removed afterwards.
-- :3010 (`aria-odoo-e2e`) untouched this shift; still at the shift-479
-  image. Its next `up --build` builds the new bootstrap/gateway images
-  (project-named, no shared tag).
-- Shift 479 state unchanged: Autopilot (d70fc286) and My account (2bc43af2)
-  on :3010; Codex review of d70fc286 still wanted.
-- Open Codex findings unchanged (8, pre-existing: key rotations, DPO, Azure).
+- Branch `mbe-branch`. Shift-481 commits on top of `4c49b2a1`:
+  `2b2307c8` shared rate limits + timestamped webhooks, `cf6b4fe3`
+  httpOnly session, `81b4d29c` nonce CSP, `ffe32ec2` docs/CI, then this
+  relay commit; pushed to origin/mbe-branch.
+- Gate green in `aria-gate:local` (node 22) on the final tree:
+  typecheck, typecheck:tests, npm test, lint (0 errors, 6 old warnings).
+  `bash tests/schema-authority-db.sh` green (6 scenarios, new
+  `shared-rate-limits`). Other `tests/*-db.sh` not re-run (no SQL they
+  cover changed).
+- Verified on a throwaway deployment stack (`aria-prodcheck`, removed
+  afterwards): Chromium login, sb-auth-token httpOnly and not in
+  document.cookie, /api/workspace load/save/conflict, cross-origin PUT
+  403, My account password change keeps the session, 21 nonced scripts,
+  0 CSP violations on 6 pages, shared rate limit 429 across 11 addresses
+  and after an app restart, webhook replay 409 / stale 401.
+- :3010 (`aria-odoo-e2e`) NOT rebuilt: still the shift-479 image. Its
+  next rebuild applies migration 0016 and switches the browser to the
+  server routes (see Watch out).
+- Open Codex findings unchanged (8).
 
 ## Done this shift
 
-- Owner 2026-12-09 (French): an external security audit is coming and the
-  app goes into deployment pipelines. Two asks: (1) fix the obvious
-  security issues so the audit does not raise them; (2) make the Docker
-  images coherent, with a docker-compose for deployment, to simplify the
-  handoff.
-- Security (632e6f80), from two read-only review subagents (all routes +
-  proxy; secrets/config/deps), each finding checked in the code first:
-  login open redirect (`/\t/host`), member-writable aiSettings -> "local"
-  provider SSRF in /api/sourcing-agent (now manage_providers only),
-  verify-domain accepted any domain, client-sent X-Real-IP bypassed rate
-  limits (now `TRUST_X_REAL_IP=true` only), unbounded chunked photo upload,
-  logout CSRF over cross-site GET, demo login with a real backend in prod
-  now also needs `ARIA_SYNTHETIC_DATA_ONLY=true`, route-handler redirects
-  built on req.url went to http://0.0.0.0:3000 in the container (now
-  `redirectOrigin`, public URL), container refuses sample keys and
-  ARIA_LOCAL_DEMO off localhost, .gitignore `*.local.*` + `.demo-downloads/`.
-- Hooks bug (ab129bd7): campaign-sourcing-panel called useRef/useEffect
-  after an early return; `npm run lint` failed on it at HEAD already.
-- Deployment (a33a5499): `docker-compose.prod.yml`, `.env.production.example`,
-  `.env.app.example`, `scripts/generate-prod-env.mjs`, `DEPLOYMENT.md`,
-  `docker/gateway/Dockerfile` (+ `docker/edge/Caddyfile`, tls profile),
-  bootstrap image self-contained (`docker/bootstrap/db-init.sh`, migrations
-  and SQL baked), run.sh "production" profile (ARIA_ADMIN_EMAIL/PASSWORD,
-  created once), Caddyfile CORS origin `{$CORS_ALLOW_ORIGIN:*}`, CI job
-  "Deployment stack" in the release gate, tests/deployment-contract.mts.
-  Azure runbook and DOCKER.md/SECURITY.md point at DEPLOYMENT.md.
+- Owner 2026-12-09: "corrige les limites que tu as évoquées" (the four
+  limits DEPLOYMENT.md listed after shift 480): all four fixed.
+  - CSP: nonce per page request (src/lib/csp.ts, src/proxy.ts), no
+    'unsafe-inline'/'unsafe-eval' for scripts, pages dynamic (root layout
+    `await connection()`), API answers `default-src 'none'`,
+    src/instrumentation-client.ts sets Zod jitless.
+  - Session: httpOnly cookies; no browser Supabase client
+    (client.ts deleted); /api/auth/password, /auth/azure, /api/workspace
+    (+ /version, /seats), /api/auth/me; signout `?scope=global`.
+  - Rate limits: Postgres `rate_limit_hit` (migration 0016), async
+    `checkRateLimit` (51 call sites awaited), hashed buckets, memory
+    fallback on DB error.
+  - Webhooks: `X-Aria-Timestamp` + HMAC over "<ts>.<body>", 5 min
+    tolerance, replay refused 10 min (src/lib/webhook-signature.ts).
+- Shift 480 (same day, earlier): pre-audit pass and deployment stack; see
+  `_relay/archive/` for its baton.
 
 ## Blockers
 
@@ -69,18 +55,24 @@ status: pre-audit-security-pass-and-deployment-stack
 
 ## Next steps
 
-0. Shift 480 (deployment/security):
+0. Shift 481:
+   a. Owner, when he next rebuilds :3010 (`up -d --build`, project
+      aria-odoo-e2e, his override): migration 0016 applies; open tabs must
+      reload once (the old browser client is gone); sign in again if asked.
+   b. Codex: adversarial review of 2b2307c8, cf6b4fe3, 81b4d29c
+      (priorities: /api/workspace PUT authz and size, /api/auth/password
+      throttling, proxy CSP on every page path, webhook replay window).
+   c. Still per process (documented): AI spend ledger, autopilot tick lock.
+      One app replica until they move to Postgres.
+0b. Shift 480 (deployment/security), still open:
    a. Watch the first CI run of job "Deployment stack" on GitHub (it builds
       the three images on ubuntu-24.04; the local check ran on OrbStack).
    b. Codex: adversarial review of 632e6f80 and a33a5499
       (`_relay/codex-findings.md`): signout cross-site rule, redirectOrigin,
       sourcing-agent local-provider gate, docker-compose.prod.yml secrets and
       hardening, run.sh production profile.
-   c. Not fixed, documented as accepted limits in DEPLOYMENT.md "Security
-      posture" (tell the auditors up front): CSP 'unsafe-inline' scripts
-      (nonce CSP needs dynamic rendering everywhere), JS-readable Supabase
-      session cookie, in-memory rate limits (one app replica), webhook
-      replay relies on provider ids. Also reviewed and left: Odoo address
+   c. Fixed in shift 481: CSP inline scripts, JS-readable session, per-
+      process rate limits, webhook replay. Still reviewed and left: Odoo address
       check reaches private hosts (admin only), some provider error text
       returned to admins, /api/ready shows the release SHA, extension
       `optional_host_permissions: https://*/*`.
@@ -342,6 +334,22 @@ status: pre-audit-security-pass-and-deployment-stack
   recorded on synthetic demo profiles (owner, 2026-11-02).
 
 ## Watch out
+
+- Shift 481: the browser has NO Supabase client. New browser data access
+  goes through an app route using `sessionClient()` /
+  `refuseCrossSiteMutation()` (src/lib/supabase/session-route.ts);
+  tests/session-cookie-hardening.mts fails if a "use client" module
+  imports @supabase/ssr or supabase-js.
+- Every page renders per request (nonce CSP). A page made static again,
+  or an inline `<script>` without the nonce, breaks under the CSP; Next
+  stamps its own scripts from the request's CSP header (proxy sets it on
+  `req.headers`, so the gate must return `NextResponse.next({ request: req })`).
+- `checkRateLimit` is async: always `await` it. It uses Postgres only when
+  NODE_ENV=production (or RATE_LIMIT_STORE=postgres) with the service key;
+  tests and `next dev` use memory.
+- In zsh, `git reset -- $VARS` with an unquoted multi-path variable does
+  not split: name paths explicitly. And never put `git commit` after `;`
+  in a chain whose staging can fail.
 
 - Shift 480: tests that need a separate rate-limit bucket per request send
   `x-forwarded-for` (x-real-ip is ignored unless TRUST_X_REAL_IP=true).
