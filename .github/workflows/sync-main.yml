@@ -1,0 +1,39 @@
+name: Sync main from mbe-branch
+
+# main mirrors mbe-branch. Every push to mbe-branch fast-forwards main.
+# Fast-forward only: if the branches ever diverge, this run fails and main is left untouched.
+
+on:
+  push:
+    branches: [mbe-branch]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-main
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Fast-forward main
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fast-forward main to mbe-branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          src=$(gh api "repos/$REPO/git/ref/heads/mbe-branch" --jq .object.sha)
+          dst=$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)
+          if [ "$src" = "$dst" ]; then
+            echo "main already at $src"
+            exit 0
+          fi
+          if ! gh api -X PATCH "repos/$REPO/git/refs/heads/main" -f sha="$src" -F force=false >/dev/null; then
+            echo "::error::main cannot fast-forward to mbe-branch ($dst -> $src). The branches diverged; fix by hand."
+            exit 1
+          fi
+          echo "main fast-forwarded $dst -> $src"
