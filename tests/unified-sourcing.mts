@@ -177,3 +177,63 @@ test("GitHub search qualifiers do not become observed candidate skills", async (
     assert.equal(users[0].topLanguage, null);
   } finally { globalThis.fetch = realFetch; }
 });
+
+// Reserve (owner 2026-12-10, cost per candidate): valid LinkedIn profiles a
+// paid search returned beyond the requested number are kept for the
+// campaign's next run, which takes them first and pays for no search when
+// they cover its number.
+const NAMES = ["Alba", "Bruno", "Chloe", "Dario", "Elsa", "Fabio", "Gina", "Hugo"];
+function hits(from: number, to: number, query: string): SearchHit[] {
+  return NAMES.slice(from, to).map((n) => ({ title: `${n} Reservist - Backend Engineer - Fixture Co | LinkedIn`,
+    url: `https://www.linkedin.com/in/${n.toLowerCase()}-reservist`, snippet: query }));
+}
+test("valid profiles beyond the requested number go to a server-only reserve, not to the excluded", async () => {
+  const f = fixture();
+  f.providers.webSearch = async () => ({ ok: true, hits: hits(0, 5, f.query) });
+  await advanceUnifiedRun(f.job(), f.repo, f.providers);
+  const step = f.job().steps[0];
+  assert.deepEqual([step.found, step.added, step.excluded, step.reserved, step.fromReserve], [5, 3, 0, 2, 0]);
+  assert.equal(step.reserve?.length, 2);
+  assert.ok(step.reserve!.every((h) => h.url.startsWith("https://www.linkedin.com/in/") && !Number.isNaN(Date.parse(h.foundAt))));
+  assert.ok(!step.exclusions?.some((x) => /Beyond the requested/.test(x.reason)));
+  const dto = JSON.stringify(publicSourcingJob(f.job(), f.job().actor_id));
+  assert.doesNotMatch(dto, /reservist|foundAt|"reserve"/, "the reserve itself never reaches the browser");
+  assert.match(dto, /"reserved":2/);
+});
+test("a reserve that covers the requested number adds its profiles without any paid search", async () => {
+  const f = fixture();
+  let dropped = 0;
+  const foundAt = new Date().toISOString();
+  f.repo.readReserve = async () => hits(0, 5, f.query).map((h) => ({ ...h, foundAt }));
+  f.repo.dropOlderReserves = async () => { dropped++; };
+  await advanceUnifiedRun(f.job(), f.repo, f.providers);
+  const step = f.job().steps[0];
+  assert.deepEqual(f.counts(), { searches: 0, githubCalls: 0, reservations: 0 }, "no search and no quota receipt");
+  assert.deepEqual([step.status, step.found, step.added, step.fromReserve, step.reserved], ["completed", 0, 3, 3, 2]);
+  assert.equal(f.ws().state.candidates.length, 3);
+  assert.ok(f.ws().state.candidates.every((c) => c.sourceRunId === f.job().id && c.linkedinUrl.endsWith("-reservist")));
+  assert.equal(dropped, 1, "the older runs forget the reserve this run now holds");
+});
+test("a reserve that falls short joins a paid search; known people and stale profiles are not used", async () => {
+  const f = fixture();
+  const now = Date.now();
+  const fresh = new Date(now - 86_400_000).toISOString();
+  const stale = new Date(now - 31 * 86_400_000).toISOString();
+  const [known, kept] = hits(0, 2, f.query);
+  // Alba became a candidate meanwhile; Hugo's result is more than 30 days old.
+  f.ws().state.candidates.push({ ...structuredClone(buildSeedState().candidates[0]), id: "cand_known", campaignId: f.ws().state.campaigns[0].id,
+    linkedinUrl: "https://www.linkedin.com/in/alba-reservist", name: "Alba Reservist" });
+  f.repo.readReserve = async () => [{ ...known, foundAt: fresh }, { ...kept, foundAt: fresh }, { ...hits(7, 8, f.query)[0], foundAt: stale }, { url: 42 }];
+  f.providers.webSearch = async () => ({ ok: true, hits: hits(2, 6, f.query) });
+  await advanceUnifiedRun(f.job(), f.repo, f.providers);
+  const step = f.job().steps[0];
+  const urls = f.ws().state.candidates.map((c) => c.linkedinUrl);
+  assert.equal(f.counts().reservations, 1, "one paid search");
+  // Found: the four new results. Bruno (reserve) and the four new ones are
+  // valid: three are added, two stay in reserve; Alba is a duplicate.
+  assert.deepEqual([step.found, step.added, step.duplicates, step.reserved], [4, 3, 1, 2]);
+  assert.equal(urls.filter((u) => u.endsWith("-reservist")).length, 4, "Alba once, plus the three added");
+  assert.ok(!urls.includes("https://www.linkedin.com/in/hugo-reservist"), "a stale reserve entry is never added");
+  assert.ok(!step.reserve!.some((h) => h.url.includes("hugo") || h.url.includes("alba")));
+  assert.equal(step.reserve!.length + step.added, 5);
+});

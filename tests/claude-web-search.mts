@@ -113,6 +113,19 @@ test("each quote stays apart, a repeated quote counts once, and Claude is asked 
   });
 });
 
+test("prompt caching and the search tool version are opt-in levers, off by default", async () => {
+  const done = () => reply({ stop_reason: "end_turn", usage: { input_tokens: 100, output_tokens: 10 }, content: [{ type: "text", text: "None." }] });
+  await withFetch([done(), done()], async (calls) => {
+    const base = { query: skill, limit: 2, role: skill, location: "Lyon", model: "claude-sonnet-5-5", queryAllowed: allowed };
+    await searchLinkedInWithClaude(clearance(), "key", base);
+    await searchLinkedInWithClaude(clearance(), "key", { ...base, cache: true, searchTool: "web_search_20260209" });
+    const [plain, levers] = calls.map((c) => JSON.parse(String(c.init.body)));
+    assert.equal(plain.cache_control, undefined);
+    assert.equal(plain.tools[0].type, "web_search_20250305");
+    assert.deepEqual(levers.cache_control, { type: "ephemeral" });
+    assert.equal(levers.tools[0].type, "web_search_20260209");
+  });
+});
 test("the answer is streamed: searches and profiles seen are reported live, the message is rebuilt", async () => {
   const sse = (events: object[]) => events.map((e) => `event: ${(e as { type: string }).type}\ndata: ${JSON.stringify(e)}\n\n`).join("");
   const body = sse([

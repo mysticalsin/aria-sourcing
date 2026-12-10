@@ -15,7 +15,7 @@ import { computeCampaignMetrics, firstInterviewElapsedHours, realFunnelFacts } f
 import { clearDiscoveryCriteria, clearWebSearchDiscovery } from "./provider-egress";
 import type { ProviderClearance } from "./provider-transport";
 import type { GithubUser } from "./github-identity";
-import { campaignSourcingBasis, excludedProfilesOf, jobStatus, summarizeExclusions, type CampaignSourcingJob, type SourceChoice, type SourceStep } from "./unified-contract";
+import { campaignSourcingBasis, excludedProfilesOf, jobStatus, summarizeExclusions, usableReserve, RESERVE_MAX, type CampaignSourcingJob, type ReserveHit, type SourceChoice, type SourceStep } from "./unified-contract";
 
 export interface SourcingWorkspace { state: WorkspaceState; updatedAt: string }
 export interface UnifiedRunRepository {
@@ -25,6 +25,11 @@ export interface UnifiedRunRepository {
   reserve(source: SourceChoice["source"], key: string, campaignId: string): Promise<string>;
   settle(providerRunId: string, succeeded: boolean, externalRunId?: string, datasetId?: string): Promise<void>;
   finish(job: CampaignSourcingJob, token: string, steps: SourceStep[], workspace: SourcingWorkspace, state?: WorkspaceState): Promise<"saved" | "conflict" | { blockedIds: string[] }>;
+  /** The web search reserve held by the campaign's other runs (absent: none). */
+  readReserve?(job: CampaignSourcingJob): Promise<unknown[]>;
+  /** Once this run holds what is left of the reserve, the campaign's other
+   *  runs forget theirs: one copy, on the latest run. */
+  dropOlderReserves?(job: CampaignSourcingJob): Promise<void>;
 }
 export interface UnifiedProviders {
   github(clearance: ProviderClearance, query: string, count: number, signal: AbortSignal): Promise<GithubUser[]>;
@@ -165,6 +170,20 @@ export async function advanceUnifiedRun(job: CampaignSourcingJob, repo: UnifiedR
   }
 
   if (step.source === "WebSearch") {
+    // Valid profiles an earlier paid search returned beyond its number. When
+    // they cover this run's number, no search is paid for (cost per
+    // candidate, owner 2026-12-10); otherwise they join the new results.
+    const held = usableReserve(await repo.readReserve?.(job).catch(() => []) ?? [], now)
+      .flatMap((hit) => { const url = canonicalLinkedInProfileUrl(hit.url); return url ? [{ ...hit, url }] : []; });
+    const coverage = (state: WorkspaceState, c: Campaign) =>
+      mapWebSearchCandidates(held.map((hit) => extractLead(hit, "LinkedIn")), c, step.query, "LinkedIn", state.candidates,
+        effectiveWeights(c.scoringWeights, state.skills)).accepted.length;
+    if (held.length > 0 && coverage(ws.state, campaign) >= step.limit) {
+      step.found = 0; step.status = "completed";
+      await finish((state, c) => keepRequested(state, c, [], held));
+      await repo.dropOlderReserves?.(job).catch(() => undefined);
+      return;
+    }
     try {
       step.providerRunId = await repo.reserve(step.source, `campaign:${job.id}:websearch`, job.campaign_id);
     } catch {
@@ -198,27 +217,44 @@ export async function advanceUnifiedRun(job: CampaignSourcingJob, repo: UnifiedR
     }
     // The adapter keeps only LinkedIn profile URLs; recheck here so no other
     // scheme or host can ever become a candidate's profile link.
-    const leads = outcome.hits.flatMap((hit) => {
+    const hits = outcome.hits.flatMap((hit) => {
       const url = canonicalLinkedInProfileUrl(hit.url);
-      return url ? [extractLead({ ...hit, url }, "LinkedIn")] : [];
+      return url ? [{ ...hit, url }] : [];
     });
-    const unsafe = outcome.hits.length - leads.length;
+    const unsafe = outcome.hits.length - hits.length;
     step.found = outcome.hits.length; step.status = "completed";
     await finish((state, c) => {
-      const weights = effectiveWeights(c.scoringWeights, state.skills);
-      const mapped = mapWebSearchCandidates(leads, c, step.query, "LinkedIn", state.candidates, weights);
-      mapped.updated = refreshKnownProfiles(state.candidates, leads, c, weights);
+      const mapped = keepRequested(state, c, hits, held);
       for (let i = 0; i < unsafe; i++) mapped.skipped.push({ name: "", reason: "Not a LinkedIn profile URL" });
-      // The search returns more than asked for (the role check drops some):
-      // keep the requested number: profiles whose result shows the role
-      // before those to verify, then people looking for a job first.
-      const ranked = [...mapped.accepted].sort(compareForOutreach);
-      mapped.accepted = ranked.slice(0, step.limit);
-      for (const extra of ranked.slice(step.limit)) mapped.skipped.push({ name: extra.name, reason: "Beyond the requested number of profiles", url: extra.linkedinUrl });
       return mapped;
     });
     await repo.settle(step.providerRunId, true);
+    await repo.dropOlderReserves?.(job).catch(() => undefined);
     return;
+  }
+
+  /** New results and the reserve mapped together; the requested number is
+   *  kept (profiles whose result shows the role before those to verify, then
+   *  people looking for a job first) and the valid rest goes to the reserve. */
+  function keepRequested(state: WorkspaceState, c: Campaign, fresh: SearchHit[], reserve: SearchHit[]): SourceResult {
+    const weights = effectiveWeights(c.scoringWeights, state.skills);
+    const freshUrls = new Set(fresh.map((h) => h.url));
+    const older = reserve.filter((h) => !freshUrls.has(h.url));
+    const byUrl = new Map<string, ReserveHit>([
+      ...older.map((h) => [h.url, h as ReserveHit] as const),
+      ...fresh.map((h) => [h.url, { ...h, foundAt: new Date(now).toISOString() }] as const),
+    ]);
+    const freshLeads = fresh.map((h) => extractLead(h, "LinkedIn"));
+    const mapped = mapWebSearchCandidates([...freshLeads, ...older.map((h) => extractLead(h, "LinkedIn"))], c, step.query, "LinkedIn", state.candidates, weights);
+    // Only a new result refreshes a known profile; the reserve can be weeks old.
+    mapped.updated = refreshKnownProfiles(state.candidates, freshLeads, c, weights);
+    const ranked = [...mapped.accepted].sort(compareForOutreach);
+    mapped.accepted = ranked.slice(0, step.limit);
+    const olderUrls = new Set(older.map((h) => h.url));
+    step.fromReserve = mapped.accepted.filter((cand) => olderUrls.has(cand.linkedinUrl)).length;
+    step.reserve = ranked.slice(step.limit).flatMap((cand) => byUrl.get(cand.linkedinUrl) ?? []).slice(0, RESERVE_MAX);
+    step.reserved = step.reserve.length;
+    return mapped;
   }
 }
 

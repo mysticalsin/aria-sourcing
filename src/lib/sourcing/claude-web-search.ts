@@ -64,6 +64,13 @@ export interface WebSearchRequest {
   signal?: AbortSignal;
   /** Called as searches run and profiles come back (the answer is streamed). */
   onProgress?: (progress: WebSearchProgress) => void;
+  /** Cost levers, measured on real runs before they become defaults (owner
+   *  2026-12-10, scripts/bench-web-search.mts): prompt caching of the search
+   *  results the model reads again within a run, and the search tool version
+   *  (web_search_20260209 filters results with code before they enter the
+   *  context; Fable, Opus and Sonnet 4.6+ only). */
+  cache?: boolean;
+  searchTool?: "web_search_20250305" | "web_search_20260209";
 }
 
 /** How far a search turn is: searches made of those planned, LinkedIn
@@ -241,7 +248,8 @@ export async function searchLinkedInWithClaude(clearance: ProviderClearance, key
       response = await sourcingFetch(clearance, ENDPOINT, { method: "POST", headers: anthropicHeaders(key), signal: request.signal,
         body: JSON.stringify({
           model: request.model, max_tokens: 16000, system: SYSTEM, messages, stream: true,
-          tools: [{ type: "web_search_20250305", name: "web_search", max_uses: maxUses, allowed_domains: ["linkedin.com/in"],
+          ...(request.cache ? { cache_control: { type: "ephemeral" } } : {}),
+          tools: [{ type: request.searchTool ?? "web_search_20250305", name: "web_search", max_uses: maxUses, allowed_domains: ["linkedin.com/in"],
             ...(userLocation ? { user_location: { type: "approximate", ...userLocation } } : {}) }],
           // "low" wrote lines for about a fifth of 128 results (shift 477,
           // 6.5k output tokens): the profiles left unquoted lose their

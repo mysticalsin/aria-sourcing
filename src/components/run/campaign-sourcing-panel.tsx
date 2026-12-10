@@ -262,6 +262,10 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
         {current.steps.map((step) => <div key={step.source} className="rounded-xl border border-ink/10 p-3">
           <p className="font-semibold">{SOURCE_LABELS[step.source]} · {labels[step.status]} · limit {step.limit}</p>
           <p className="break-words text-xs text-muted">{step.query}</p>
+          {step.source === "WebSearch" && step.status === "completed" && (step.fromReserve > 0 || step.reserved > 0) && <p className="mt-1 text-xs text-muted">
+            {step.found === 0 && step.fromReserve > 0 ? `No new search, no AI cost: ${step.fromReserve} added from the reserve of earlier searches.` : step.fromReserve > 0 ? `${step.fromReserve} of those added come from the reserve of earlier searches.` : ""}
+            {step.reserved > 0 ? `${step.fromReserve > 0 ? " " : ""}${step.reserved} more valid ${step.reserved === 1 ? "profile is" : "profiles are"} kept in reserve: the next run of this campaign takes them first, without a new search.` : ""}
+          </p>}
           <p className="mt-1 text-sm">{step.found} found · {step.added} added{step.toVerify > 0 ? ` (${step.added - step.toVerify} role shown, ${step.toVerify} to verify)` : ""} · {step.duplicates} duplicates{step.refreshed > 0 ? ` (${step.refreshed} completed)` : ""} · {step.excluded} excluded{step.source === "WebSearch" && scanReads && scanReads.total > 0 ? ` · ${scanReads.done} read in full${scanReads.failed ? ` (${scanReads.failed} could not be read)` : ""}` : ""}</p>
           {step.exclusions.length > 0 && <details className="mt-1 text-xs text-muted"><summary className="cursor-pointer">Why {step.excluded} {step.excluded === 1 ? "profile was" : "profiles were"} left out</summary>
             <ul className="mt-1 space-y-0.5">{step.exclusions.map((x) => <li key={x.reason}>{x.count} × {x.reason}</li>)}</ul>

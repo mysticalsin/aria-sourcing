@@ -68,6 +68,21 @@ export function serviceUnifiedRepository(workspaceId: string, actorId: string, r
       }
       return "saved";
     },
+    async readReserve(job) {
+      const { data, error } = await service.from("campaign_sourcing_jobs").select("steps, created_at").eq("workspace_id", workspaceId)
+        .eq("campaign_id", job.campaign_id).neq("id", job.id).neq("status", "active").order("created_at", { ascending: false }).limit(20);
+      if (error) return [];
+      return ((data ?? []) as { steps: SourceStep[] }[]).flatMap((j) => j.steps.flatMap((s) => (s.source === "WebSearch" && Array.isArray(s.reserve) ? s.reserve : [])));
+    },
+    async dropOlderReserves(job) {
+      const { data } = await service.from("campaign_sourcing_jobs").select("id, steps").eq("workspace_id", workspaceId)
+        .eq("campaign_id", job.campaign_id).neq("id", job.id).neq("status", "active");
+      for (const older of (data ?? []) as { id: string; steps: SourceStep[] }[]) {
+        if (!older.steps.some((s) => s.reserve)) continue;
+        const steps = older.steps.map(({ reserve: _carried, ...rest }) => rest);
+        await service.from("campaign_sourcing_jobs").update({ steps }).eq("workspace_id", workspaceId).eq("id", older.id);
+      }
+    },
   };
 }
 
@@ -106,7 +121,9 @@ export async function startUnifiedJob(input: {
 }
 
 /** The people left out are shown for the campaign's latest run only: when a
- *  new run starts, earlier runs forget their names and links. */
+ *  new run starts, earlier runs forget their names and links. The web search
+ *  reserve (valid profiles, not people left out) stays until the new run has
+ *  taken it over (dropOlderReserves). */
 export async function forgetExcludedProfiles(workspaceId: string, campaignId: string, keepJobId: string): Promise<void> {
   const service = getServiceSupabase();
   if (!service) return;

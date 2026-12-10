@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Campaign } from "@/lib/types";
 import { clip } from "@/lib/utils";
+import type { SearchHit } from "./web-leads";
 
 export const SourceChoiceSchema = z.object({
   // WebSearch: public LinkedIn profiles found through Claude's web search.
@@ -39,10 +40,34 @@ export type SourceStep = Omit<SourceChoice, "source"> & {
   /** While a web search runs: searches made of those planned, LinkedIn
    *  profiles seen so far, when it started (the panel shows it live). */
   progress?: { searches: number; planned: number; seen: number; startedAt: string };
+  /** LinkedIn via web search: of the profiles added, how many came from the
+   *  reserve (no search paid for them), and how many valid profiles beyond
+   *  the requested number were kept in reserve for the campaign's next run. */
+  fromReserve?: number;
+  reserved?: number;
+  /** Server-only (never in publicSourcingJob): the reserve itself. Valid
+   *  profiles a paid search returned beyond the requested number; the next
+   *  run of the campaign takes them first and searches only when they do not
+   *  cover its number. Held by the latest run that holds one, at most
+   *  RESERVE_MAX profiles, each forgotten RESERVE_MAX_AGE_DAYS after it was found. */
+  reserve?: ReserveHit[];
   error?: string;
   // Server-owned provider binding; never accepted in a browser request.
   providerRunId?: string; externalRunId?: string; datasetId?: string;
 };
+/** A search result kept in reserve, with when the paid search found it. */
+export type ReserveHit = SearchHit & { foundAt: string };
+export const RESERVE_MAX = 250;
+export const RESERVE_MAX_AGE_DAYS = 30;
+/** The reserve still worth using: well-formed, recent enough, one per URL. */
+export function usableReserve(hits: unknown, now = Date.now()): ReserveHit[] {
+  if (!Array.isArray(hits)) return [];
+  const oldest = now - RESERVE_MAX_AGE_DAYS * 86_400_000;
+  const seen = new Set<string>();
+  return hits.filter((h): h is ReserveHit => typeof h === "object" && h !== null && typeof h.url === "string" && typeof h.title === "string"
+    && typeof h.snippet === "string" && typeof h.foundAt === "string" && Date.parse(h.foundAt) >= oldest && !seen.has(h.url) && Boolean(seen.add(h.url)))
+    .slice(0, RESERVE_MAX);
+}
 export interface CampaignSourcingJob {
   id: string; workspace_id: string; actor_id: string; campaign_id: string;
   campaign_snapshot: Record<string, unknown>;
@@ -99,8 +124,9 @@ export function jobStatus(steps: SourceStep[]): CampaignSourcingJob["status"] {
 export function publicSourcingJob(job: CampaignSourcingJob, actorId: string, administrator = false) {
   return { id: job.id, campaignId: job.campaign_id, status: job.status,
     createdAt: job.created_at, canAdvance: job.actor_id === actorId, canClose: administrator || job.actor_id === actorId,
-    steps: job.steps.map(({ source, query, limit, status, found, added, duplicates, excluded, exclusions, excludedProfiles, toVerify, refreshed, progress, error }) =>
-      ({ source, query, limit, status, found, added, duplicates, excluded, exclusions: exclusions ?? [], excludedProfiles: excludedProfiles ?? [], toVerify: toVerify ?? 0, refreshed: refreshed ?? 0, progress: progress ?? null, error })) };
+    steps: job.steps.map(({ source, query, limit, status, found, added, duplicates, excluded, exclusions, excludedProfiles, toVerify, refreshed, progress, fromReserve, reserved, error }) =>
+      ({ source, query, limit, status, found, added, duplicates, excluded, exclusions: exclusions ?? [], excludedProfiles: excludedProfiles ?? [], toVerify: toVerify ?? 0, refreshed: refreshed ?? 0, progress: progress ?? null,
+        fromReserve: fromReserve ?? 0, reserved: reserved ?? 0, error })) };
 }
 export type PublicSourcingJob = ReturnType<typeof publicSourcingJob>;
 

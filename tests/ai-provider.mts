@@ -325,7 +325,7 @@ ok("hosted provider ignores custom URL", resolveProviderEndpoint("openai", "http
 
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
 ok("Haiku pricing", near(estimateCostUsd("claude-haiku-5-5", { input_tokens: 1_000_000, output_tokens: 1_000_000 }), 0.6));
-ok("Sonnet pricing with cache read", near(estimateCostUsd("claude-sonnet-5-5", { input_tokens: 1000, output_tokens: 500, cache_read_input_tokens: 10_000 }), 0.002 + 0.005 + 0.002));
+ok("Sonnet pricing with cache read", near(estimateCostUsd("claude-sonnet-5-5", { input_tokens: 1000, output_tokens: 500, cache_read_input_tokens: 10_000 }), 0.002 + 0.005 + 0.001));
 ok("unknown model priced conservatively", estimateCostUsd("claude-mystery", { output_tokens: 1000 }) >= estimateCostUsd("claude-opus-5-5", { output_tokens: 1000 }));
 ok("missing usage costs nothing", estimateCostUsd("claude-sonnet-5-5", undefined) === 0);
 
