@@ -90,6 +90,26 @@ export async function loadRemoteAgentSeats(): Promise<RemoteAgentSeatsLoad> {
   }
 }
 
+/** Above this size a save is gzipped (about 8x smaller for workspace JSON). */
+const GZIP_FROM_BYTES = 32_768;
+
+/**
+ * The whole workspace is sent on every save (megabytes once a team has
+ * sourced a few thousand candidates): gzip it in the browser when it is big
+ * and the browser can. /api/workspace inflates it with a size cap.
+ */
+async function compressedJson(json: string): Promise<{ headers: Record<string, string>; body: BodyInit }> {
+  const plain = { headers: { "Content-Type": "application/json" }, body: json };
+  if (json.length < GZIP_FROM_BYTES || typeof CompressionStream === "undefined") return plain;
+  try {
+    const stream = new Blob([json]).stream().pipeThrough(new CompressionStream("gzip"));
+    const gzipped = await new Response(stream).arrayBuffer();
+    return { headers: { "Content-Type": "application/json", "Content-Encoding": "gzip" }, body: gzipped };
+  } catch {
+    return plain;
+  }
+}
+
 /**
  * Persist the full workspace state document with OPTIMISTIC CONCURRENCY
  * (`expectedUpdatedAt`; null for the first save). A conflict returns the
@@ -102,10 +122,11 @@ export async function saveRemoteState(
 ): Promise<SaveResult> {
   if (!supabaseEnabled || !workspaceId) return { ok: false };
   try {
+    const upload = await compressedJson(JSON.stringify({ workspaceId, state, expectedUpdatedAt }));
     const { body } = await getJson<SaveResult>("/api/workspace", {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ workspaceId, state, expectedUpdatedAt }),
+      headers: upload.headers,
+      body: upload.body,
     });
     return body && typeof body.ok === "boolean" ? body : { ok: false };
   } catch (err) {
