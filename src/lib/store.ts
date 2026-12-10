@@ -78,6 +78,7 @@ import {
   WORKSPACE_STORAGE_KEY,
 } from "./store/migrations";
 import { demoStateAllowsCandidatePersistence } from "./store/demo-persistence";
+import { keepSelection, mergeWorkspaceStates, onlySelectionChanged } from "./workspace-merge";
 import { computeCoverage } from "./enrichment/merge";
 import type {
   CandidateErasureObligation,
@@ -444,6 +445,44 @@ async function attemptLiveFollowUpGen(opts: {
  *  now (e.g. right after a server route changed it). See pullRemoteWorkspace. */
 export const WORKSPACE_PULL_EVENT = "aria:workspace-pull";
 
+const CAMPAIGN_PICK_KEY = "aria:active-campaign:";
+
+/** The campaign this browser picked last in this workspace (undefined = none). */
+function readRememberedCampaign(workspaceId: string): string | undefined {
+  try {
+    return window.localStorage.getItem(CAMPAIGN_PICK_KEY + workspaceId) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function rememberCampaign(workspaceId: string, campaignId: string | null): void {
+  if (!workspaceId || !campaignId) return;
+  try {
+    window.localStorage.setItem(CAMPAIGN_PICK_KEY + workspaceId, campaignId);
+  } catch {
+    /* private mode / storage off: the shared pick applies */
+  }
+}
+
+/** Activity shown after a teammate's save could not keep all of ours. */
+function withMergeNotice(state: WorkspaceState, dropped: number): WorkspaceState {
+  const notice: Activity = {
+    id: genId("act"),
+    type: "system",
+    title: dropped > 0 ? "A teammate deleted what you were editing" : "Workspace reloaded from your team",
+    notes: dropped > 0
+      ? `A teammate deleted ${dropped === 1 ? "an item" : `${dropped} items`} you had just changed; the deletion was kept. Your other changes were saved with theirs.`
+      : "A teammate saved a change at the same moment, so the latest shared version was loaded. Reapply your last edit if it is missing.",
+    outcome: dropped > 0 ? "Merged" : "Reloaded",
+    campaignId: null,
+    linkedEntityType: null,
+    linkedEntityId: null,
+    createdAt: new Date().toISOString(),
+  };
+  return { ...state, activities: [notice, ...state.activities].slice(0, 300) };
+}
+
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<WorkspaceState | null>(null);
   const stateRef = useRef<WorkspaceState | null>(null);
@@ -460,6 +499,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const workspaceIdRef = useRef<string>("");
   // Optimistic-concurrency token: the workspace_state.updated_at we last loaded/saved.
   const remoteUpdatedAtRef = useRef<string | null>(null);
+  // The state that version holds (as this tab shaped it): the base of the
+  // three-way merge that replays our edits on a teammate's newer save.
+  const syncedBaseRef = useRef<WorkspaceState | null>(null);
   const liveRoleRef = useRef<Role>("viewer");
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hydrationGeneration = useRef(0);
@@ -546,6 +588,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
     workspaceIdRef.current = "";
     remoteUpdatedAtRef.current = null;
+    syncedBaseRef.current = null;
     liveRoleRef.current = "viewer";
     stateRef.current = null;
     setState(null);
@@ -578,11 +621,16 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         ...base,
         seats: mergeAgentSeatRows(base.seats, serverSeats.seats),
       };
-      const next = applyAuthoritativeRole(liveState, remote.role);
+      // The campaign picked last in this browser, not a teammate's pick.
+      const next = keepSelection(
+        applyAuthoritativeRole(liveState, remote.role),
+        readRememberedCampaign(remote.workspaceId),
+      );
       if (remote.state) {
         skipNextPersist.current = true;
         skipPersistSnapshot.current = next;
       }
+      syncedBaseRef.current = next;
       stateRef.current = next;
       setState(next);
       setWorkspaceStatus({ phase: "ready", mode: "live" });
@@ -618,34 +666,38 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       ...base,
       seats: mergeAgentSeatRows(base.seats, serverSeats.seats),
     };
-    const notice: Activity = {
-      id: genId("act"),
-      type: "system",
-      title: "Workspace reloaded from your team",
-      notes:
-        "A teammate saved a change at the same moment, so the latest shared version was loaded. Reapply your last edit if it is missing.",
-      outcome: "Reloaded",
-      campaignId: null,
-      linkedEntityType: null,
-      linkedEntityId: null,
-      createdAt: new Date().toISOString(),
-    };
-    const next = applyAuthoritativeRole(
-      { ...liveState, activities: [notice, ...liveState.activities].slice(0, 300) },
-      liveRoleRef.current,
-    );
+    // The team's version, shaped like this tab's states (role, seats).
+    const next = applyAuthoritativeRole(liveState, liveRoleRef.current);
     return { latest, next };
   }, []);
 
+  // A teammate (or a server job) saved first. Replay this tab's edits since
+  // the last synced version on top of theirs, show the result, and let the
+  // save queue send it (src/lib/workspace-merge.ts). Without a synced base,
+  // fall back to the team's version with a notice, as before.
   const applyRemoteConflict = useCallback((prepared: {
     latest: RemoteStateVersion;
     next: WorkspaceState;
   }) => {
+    const syncedBase = syncedBaseRef.current;
+    const local = stateRef.current;
+    let shown = prepared.next;
+    let needsSave = false;
+    if (syncedBase && local) {
+      const merged = mergeWorkspaceStates(syncedBase, local, prepared.next);
+      shown = merged.dropped > 0 ? withMergeNotice(merged.state, merged.dropped) : merged.state;
+      needsSave = merged.needsSave || merged.dropped > 0;
+    } else {
+      shown = withMergeNotice(prepared.next, 0);
+    }
     remoteUpdatedAtRef.current = prepared.latest.updatedAt;
-    skipNextPersist.current = true;
-    skipPersistSnapshot.current = prepared.next;
-    stateRef.current = prepared.next;
-    setState(prepared.next);
+    syncedBaseRef.current = prepared.next;
+    // Merged edits still have to reach the team: only skip the save when
+    // nothing of ours is left to send.
+    skipNextPersist.current = !needsSave;
+    skipPersistSnapshot.current = needsSave ? null : shown;
+    stateRef.current = shown;
+    setState(shown);
     setWorkspaceStatus({ phase: "ready", mode: "live" });
   }, [setWorkspaceStatus]);
 
@@ -682,12 +734,17 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     const serverSeats = await loadRemoteAgentSeats();
     if (serverSeats.status === "unavailable" || !unchanged()) return;
     const base = normalizeWorkspaceState(remote.state);
-    const next = applyAuthoritativeRole(
-      { ...base, seats: mergeAgentSeatRows(base.seats, serverSeats.seats) },
-      remote.role,
+    // A teammate's campaign pick is saved in the shared document: keep ours.
+    const next = keepSelection(
+      applyAuthoritativeRole(
+        { ...base, seats: mergeAgentSeatRows(base.seats, serverSeats.seats) },
+        remote.role,
+      ),
+      before?.activeCampaignId,
     );
     liveRoleRef.current = remote.role;
     remoteUpdatedAtRef.current = remote.updatedAt;
+    syncedBaseRef.current = next;
     skipNextPersist.current = true;
     skipPersistSnapshot.current = next;
     stateRef.current = next;
@@ -722,6 +779,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     prepareConflict: prepareRemoteConflict,
     applySaved: (result) => {
       if (result.updatedAt) remoteUpdatedAtRef.current = result.updatedAt;
+      syncedBaseRef.current = pending.snapshot;
       setWorkspaceStatus({ phase: "ready", mode: "live" });
     },
     applyConflict: applyRemoteConflict,
@@ -847,6 +905,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     }
     if (supabaseEnabled) {
       if (!workspaceAllowsMutation(workspaceStatusRef.current)) return;
+      // Switching campaign is personal (remembered in this browser): no
+      // save of the whole shared document for it.
+      const synced = syncedBaseRef.current;
+      if (synced && !saveTimer.current && onlySelectionChanged(synced, state)) return;
       if (saveTimer.current) clearTimeout(saveTimer.current);
       queuedRemoteSnapshot.current = state;
       saveTimer.current = setTimeout(() => {
@@ -864,6 +926,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       }, 600);
     }
   }, [state, flushLocalSave]);
+
+  const activeCampaignId = state?.activeCampaignId;
+  useEffect(() => {
+    if (supabaseEnabled && activeCampaignId !== undefined) {
+      rememberCampaign(workspaceIdRef.current, activeCampaignId);
+    }
+  }, [activeCampaignId]);
 
   const commit = useCallback((fn: (s: WorkspaceState) => WorkspaceState) => {
     if (
@@ -889,7 +958,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     ) return false;
     const base = stateRef.current;
     if (!base) return false;
-    const next = preserveCandidateErasureTombstones(base, fn(base));
+    let next = preserveCandidateErasureTombstones(base, fn(base));
     if (next === base) return true;
     if (!supabaseEnabled && !demoStateAllowsCandidatePersistence(next)) return false;
 
@@ -919,34 +988,58 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     queuedRemoteSnapshot.current = null;
 
     try {
-      const outcome = await settleWorkspaceSave({
-        generation,
-        currentGeneration: () => hydrationGeneration.current,
-        save: () => saveRemoteState(
-          workspaceId,
-          next,
-          remoteUpdatedAtRef.current,
-        ),
-        prepareConflict: prepareRemoteConflict,
-        applySaved: (result) => {
-          if (remoteSaveOperation.current !== operation) {
-            throw new Error("authoritative workspace commit superseded");
-          }
-          if (result.updatedAt) remoteUpdatedAtRef.current = result.updatedAt;
-          pendingRemoteSave.current = null;
-          skipNextPersist.current = true;
-          skipPersistSnapshot.current = next;
-          stateRef.current = next;
-          setState(next);
-          setWorkspaceStatus({ phase: "ready", mode: "live" });
-        },
-        applyConflict: applyRemoteConflict,
-      });
-      if (outcome === "failed") {
-        markRemoteSaveFailed(pending, next);
-        return false;
+      // A teammate's save in between is merged, then the save is tried
+      // again on their version (a few times when the team is busy).
+      for (let attempt = 0; ; attempt++) {
+        const conflict: { team: { latest: RemoteStateVersion; next: WorkspaceState } | null } = { team: null };
+        const outcome = await settleWorkspaceSave({
+          generation,
+          currentGeneration: () => hydrationGeneration.current,
+          save: () => saveRemoteState(
+            workspaceId,
+            next,
+            remoteUpdatedAtRef.current,
+          ),
+          prepareConflict: prepareRemoteConflict,
+          applySaved: (result) => {
+            if (remoteSaveOperation.current !== operation) {
+              throw new Error("authoritative workspace commit superseded");
+            }
+            if (result.updatedAt) remoteUpdatedAtRef.current = result.updatedAt;
+            syncedBaseRef.current = next;
+            pendingRemoteSave.current = null;
+            skipNextPersist.current = true;
+            skipPersistSnapshot.current = next;
+            stateRef.current = next;
+            setState(next);
+            setWorkspaceStatus({ phase: "ready", mode: "live" });
+          },
+          applyConflict: (prepared) => {
+            conflict.team = prepared;
+          },
+        });
+        if (outcome === "failed") {
+          markRemoteSaveFailed(pending, next);
+          return false;
+        }
+        const team = conflict.team;
+        if (outcome !== "conflict" || team === null) return outcome === "saved";
+        const syncedBase = syncedBaseRef.current;
+        if (!syncedBase || attempt >= 2 || remoteSaveOperation.current !== operation) {
+          applyRemoteConflict(team);
+          return false;
+        }
+        // Rebase both the attempted commit and what the page shows, so a
+        // failure from here on keeps a consistent base and token.
+        const shown = mergeWorkspaceStates(syncedBase, stateRef.current ?? syncedBase, team.next).state;
+        next = mergeWorkspaceStates(syncedBase, next, team.next).state;
+        remoteUpdatedAtRef.current = team.latest.updatedAt;
+        syncedBaseRef.current = team.next;
+        skipNextPersist.current = true;
+        skipPersistSnapshot.current = shown;
+        stateRef.current = shown;
+        setState(shown);
       }
-      return outcome === "saved";
     } catch {
       markRemoteSaveFailed(pending, next);
       return false;
