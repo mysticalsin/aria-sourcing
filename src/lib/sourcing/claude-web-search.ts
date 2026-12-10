@@ -64,11 +64,11 @@ export interface WebSearchRequest {
   signal?: AbortSignal;
   /** Called as searches run and profiles come back (the answer is streamed). */
   onProgress?: (progress: WebSearchProgress) => void;
-  /** Cost levers, measured on real runs before they become defaults (owner
-   *  2026-12-10, scripts/bench-web-search.mts): prompt caching of the search
-   *  results the model reads again within a run, and the search tool version
-   *  (web_search_20260209 filters results with code before they enter the
-   *  context; Fable, Opus and Sonnet 4.6+ only). */
+  /** Cost levers, off by default: measured on 16 paid runs (2026-12-10,
+   *  scripts/bench-web-search.mts, .scratch/ai-cost-optimization/) and both
+   *  rejected. Caching costs +12% (a run reads its results once, so the cache
+   *  write is never repaid); web_search_20260209 costs +3% and loses every
+   *  citation (place stated 7 vs 54 profiles). Re-measure before turning on. */
   cache?: boolean;
   searchTool?: "web_search_20250305" | "web_search_20260209";
 }

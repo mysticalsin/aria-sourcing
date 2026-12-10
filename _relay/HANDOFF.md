@@ -1,60 +1,47 @@
 ---
 project: MSourcing / ARIA
-shift: 482
+shift: 483
 agent: claude-code
 updated: 2026-12-10
-status: launch-video-v2-rendered
+status: linkedin-reserve-shipped-bench-done
 ---
 
-# Handoff - Shift 482
+# Handoff - Shift 483
 
 ## Current state
 
-- Branch `mbe-branch`. Shift-482 commit `c1f8b3cf` (salary range "65-80k"
-  kept its low end; duplicate LinkedIn checkbox removed from the sourcing
-  panel) + this relay commit. Gate green in `aria-gate:local` before the
-  commit (typecheck, typecheck:tests, npm test).
-- :3010 (`aria-odoo-e2e`) app + agents rebuilt at c1f8b3cf (`build app`,
-  `up -d --no-deps app agents`, override docker-compose.3010.local.yml);
-  db/auth/rest untouched, no migration.
-- :3010 data (owner ask 2026-12-10, launch video): campaigns and sourced
-  candidates wiped (SQL, one transaction: campaigns, candidates, outreach,
-  campaign/sourcing/outreach activities, activeCampaignId,
-  campaign_sourcing_jobs; accounts, settings, integrations, pairing kept).
-  Backup first: `backups/aria-3010-before-video-wipe-20261210-0906.dump`.
-  Then one campaign `camp_1796891668265_senior-data-engineer` (Senior Data
-  Engineer, Paris, hybrid) and one run: LinkedIn 86 found / 20 added / 66
-  excluded, GitHub 20 / 20; extension full reads 12 done, 8 failed
-  ("LinkedIn showed another page (signed out?)"). 40 candidates, 13 at 70+,
-  best 94. AI spend 2026-12-10: $0.43 ($0.42 web-sourcing).
-- **One LinkedIn draft to a real candidate (score 94) is in Outreach >
-  Awaiting approval. It was created for the video and was NOT sent.**
-  Approving it ("Approve & send on LinkedIn" or "Approve selected") sends a
-  real LinkedIn message from the owner's account.
-- **Launch video v2** (owner 2026-12-10: smoother captures and pointer, more
-  natural voice, 1080p): `var/launch-video/ARIA-launch-2m30-1080p-v2.mp4` and
-  `ARIA-launch-60s-LinkedIn-1080p-v2.mp4`, -14 LUFS, subtitles burned in +
-  `main-v2.srt`/`short-v2.srt`; voice Kokoro-82M `af_heart` (Apache 2.0),
-  male alternative lines in `voice-alt-male/`. NOTES.md "What changed in v2".
-  v1 files kept next to them.
-- Launch video v1 delivered in `var/launch-video/` (gitignored): 2:30 main cut
-  and 60 s LinkedIn cut, 1080p 30 fps (owner: "1080p suffices"; 7 or 3 parallel 4K renders stalled the 7.8 GB OrbStack VM), subtitles burned in + SRT, NOTES.md
-  (every on-screen number and its source), vo-script.txt, source/ scripts.
-  Raw recordings (about 10 GB of frames) stay in the session scratchpad.
-- Open Codex findings unchanged (8).
+- Branch `mbe-branch`. Shift-483 commits: `cefb8eae` (LinkedIn web search
+  reserve, opt-in cache/tool levers, bench script, Sonnet 5.5 cache read
+  $0.10) and the follow-up commit with the bench verdicts + this baton.
+  Gate green in `aria-gate:local` before each commit (typecheck,
+  typecheck:tests, npm test, real exit codes).
+- :3010 app + agents rebuilt with the reserve (see Done). db untouched, no
+  migration (the reserve lives in `campaign_sourcing_jobs.steps` jsonb).
+- AI cost study (owner 2026-12-10): `.scratch/ai-cost-optimization/spec.md`.
+  Web search is 99.8% of AI spend, $0.40 per run (Sonnet 5.5, ~105k input,
+  ~7k output, 12 searches). 10,000 candidates: ~$200 before the reserve,
+  ~$56 with it counting every valid profile, ~$176 counting role-shown only.
+- Bench spent $5.64 on the :3010 workspace key (owner approved ~$8). Raw
+  results with real people's profiles: `var/bench-web-search/2026-12-10/`
+  (gitignored, local only). The bench called the API directly: its $5.64
+  is NOT in the app's AI ledger / costs page, only on the Anthropic bill.
+- Shift 482 state still true: one LinkedIn draft to a real candidate is in
+  Outreach > Awaiting approval, NOT sent (see 0b).
 
 ## Done this shift
 
-- Owner 2026-12-10: launch video brief (2:30 + 60 s, real product first, no
-  invented numbers). Recorded with Playwright in `aria-demo:local`
-  (Chromium, `--force-device-scale-factor=2.4` for true 3840x2160 CDP
-  screencast frames; without the flag the screencast is 1600x900), candidate
-  names/photos/long headlines blurred by an injected script, composited
-  frame by frame on a canvas, temp VO with Piper TTS, synthesized music.
-- Bugs found while recording, fixed in c1f8b3cf: brief grounding dropped
-  the low end of "65-80k" (only "65k" matched) so the mock parse gave
-  80k-80k; the sourcing panel rendered the "LinkedIn via web search"
-  checkbox twice. Test added in tests/intake-grounding.mts.
+- Cost estimate for 10K LinkedIn candidates from the :3010 ledger
+  (`/app/config/ai-usage.json` in `aria-odoo-e2e-app-1`).
+- Reserve (`unified-run.ts` keepRequested, `unified-contract.ts`
+  usableReserve/ReserveHit, repo readReserve/dropOlderReserves): valid
+  profiles beyond a web-search run's number are kept server-side on the
+  step (max 250, 30 days); the next run of the campaign takes them first
+  and pays for no search when they cover its number. Panel line in
+  `campaign-sourcing-panel.tsx`. 3 tests in `tests/unified-sourcing.mts`.
+- Bench (`scripts/bench-web-search.mts`, 4 briefs x 4 variants): prompt
+  caching +12% cost, Haiku 5.5 -62% cost but 10 quotes vs 76 and place
+  stated 10 vs 54, web_search_20260209 +3% and 0 citations. All three
+  rejected; options stay in code, off by default.
 
 ## Blockers
 
@@ -62,7 +49,24 @@ status: launch-video-v2-rendered
 
 ## Next steps
 
-0. Shift 482 (launch video):
+0. Shift 483 (AI cost):
+   a. Owner: read `.scratch/ai-cost-optimization/spec.md`; decide what
+      "a sourced candidate" means for the company figure (every valid
+      profile, ~$56 per 10K, or role-shown only, ~$176 per 10K).
+   b. Measure what is still estimated: duplicates when one campaign runs
+      many times (reserve + rotating search plan), and how many "to verify"
+      reserve profiles the extension's full read confirms.
+   c. Before any 10K-scale run: raise `AI_MONTHLY_BUDGET_USD` (default 30)
+      and `AI_DAILY_BUDGET_USD` (default 6, about 15 runs a day) in the
+      :3010 override, and the Anthropic workspace spend limit.
+   d. Optional, not done (owner approved items 1-2 only): Message Batches
+      for autopilot first-contact drafts (they wait for approval anyway),
+      -50% on ~$0.0046 a draft.
+   e. Codex: adversarial review of cefb8eae (reserve: retention on the
+      latest run only, never in publicSourcingJob, erased identities still
+      blocked at finish, dropOlderReserves read-modify-write).
+
+0b. Shift 482 (launch video):
    a. Owner: watch both cuts in `var/launch-video/`; read NOTES.md
       ("What is real, what is placeholder"): temp synthetic VO, synthesized
       music, motion graphics in place of filmed people, blurred real
@@ -71,7 +75,7 @@ status: launch-video-v2-rendered
       wants to contact that person.
    c. Optional: a pro VO read from `vo-script.txt`, then re-mux (audio only:
       `source/audio/mix.py` with the new VO wavs, same timecodes).
-0b. Shift 481:
+0c. Shift 481:
    a. Owner: reload open :3010 tabs once (the old browser client is gone);
       sign in again if asked. The extension pairing is unaffected.
    b. Codex: adversarial review of 2b2307c8, cf6b4fe3, 81b4d29c
@@ -79,7 +83,7 @@ status: launch-video-v2-rendered
       throttling, proxy CSP on every page path, webhook replay window).
    c. Still per process (documented): AI spend ledger, autopilot tick lock.
       One app replica until they move to Postgres.
-0c. Shift 480 (deployment/security), still open:
+0d. Shift 480 (deployment/security), still open:
    a. Watch the first CI run of job "Deployment stack" on GitHub (it builds
       the three images on ubuntu-24.04; the local check ran on OrbStack).
    b. Codex: adversarial review of 632e6f80 and a33a5499
@@ -153,6 +157,17 @@ status: launch-video-v2-rendered
    only); an admin may want to edit a teammate's job title from Users.
 
 ## Decisions made (don't relitigate)
+
+- Owner 2026-12-10 (shift 483): cut AI cost while keeping sourcing quality;
+  approved the reserve + the cache lever and a ~$8 bench. Measured verdicts
+  (`.scratch/ai-cost-optimization/spec.md`): LinkedIn web search stays on
+  Sonnet 5.5, effort medium, no prompt caching, web_search_20250305. Haiku
+  and dynamic filtering lose the quoted experience/place lines that the
+  role and area checks need. Re-measure with the bench before changing.
+- Agent choice (shift 483): the reserve keeps the minimisation rule of
+  excluded profiles: one copy, on the campaign's latest run that searched,
+  server-only, 30 days, 250 max; reserve-only runs pay no search and take no
+  provider quota receipt.
 
 - Owner 2026-12-10 (shift 482): launch video rules: at least half real
   ARIA footage, only features that exist, no invented numbers (each number
@@ -356,6 +371,15 @@ status: launch-video-v2-rendered
   recorded on synthetic demo profiles (owner, 2026-11-02).
 
 ## Watch out
+
+- Reserve: profiles beyond a run's number are no longer "excluded" (step
+  `reserved` count instead). The run keeps role-shown profiles first, so the
+  reserve is mostly "to verify". Erased identities are blocked when a
+  reserve profile is added (finish RPC), but the reserve itself is not
+  scrubbed by erasure (same as excludedProfiles today).
+- `scripts/bench-web-search.mts` spends real money: never in the gate. The
+  key is decrypted inside the gate container from inherited env vars
+  (`ENC_SECRET`, `DATA_ENCRYPTION_KEY`), never on the command line.
 
 - Scripted logins on :3010 hit the shared rate limit (10 password logins
   per account per 15 min, HTTP 429 on /api/auth/password). Recorder v2 saves
