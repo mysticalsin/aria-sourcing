@@ -3,7 +3,7 @@ project: MSourcing / ARIA
 shift: 482
 agent: claude-code
 updated: 2026-12-10
-status: launch-video-rendered
+status: launch-video-v2-rendered
 ---
 
 # Handoff - Shift 482
@@ -31,7 +31,13 @@ status: launch-video-rendered
   Awaiting approval. It was created for the video and was NOT sent.**
   Approving it ("Approve & send on LinkedIn" or "Approve selected") sends a
   real LinkedIn message from the owner's account.
-- Launch video delivered in `var/launch-video/` (gitignored): 2:30 main cut
+- **Launch video v2** (owner 2026-12-10: smoother captures and pointer, more
+  natural voice, 1080p): `var/launch-video/ARIA-launch-2m30-1080p-v2.mp4` and
+  `ARIA-launch-60s-LinkedIn-1080p-v2.mp4`, -14 LUFS, subtitles burned in +
+  `main-v2.srt`/`short-v2.srt`; voice Kokoro-82M `af_heart` (Apache 2.0),
+  male alternative lines in `voice-alt-male/`. NOTES.md "What changed in v2".
+  v1 files kept next to them.
+- Launch video v1 delivered in `var/launch-video/` (gitignored): 2:30 main cut
   and 60 s LinkedIn cut, 1080p 30 fps (owner: "1080p suffices"; 7 or 3 parallel 4K renders stalled the 7.8 GB OrbStack VM), subtitles burned in + SRT, NOTES.md
   (every on-screen number and its source), vo-script.txt, source/ scripts.
   Raw recordings (about 10 GB of frames) stay in the session scratchpad.
@@ -351,6 +357,16 @@ status: launch-video-rendered
 
 ## Watch out
 
+- Scripted logins on :3010 hit the shared rate limit (10 password logins
+  per account per 15 min, HTTP 429 on /api/auth/password). Recorder v2 saves
+  the session (`storageState`) and logs in once.
+- Headless capture without a GPU: CSS `filter: blur` on many elements and
+  in-page scrolling of heavy pages drop the screencast to 4-12 fps. v2 masks
+  with text-shadow (cheap), records a tall viewport (1600x2400) so pages never
+  scroll, and does the scrolling as camera moves in the compositor.
+- An init script runs before `document.documentElement` exists; touching it
+  there throws and silently disables the whole script (it hid the privacy
+  masking in one take, caught by the recorder's audit and discarded).
 - CDP `Page.startScreencast` in headless Chromium sends CSS-pixel frames
   (1600x900 for a 1600x900 viewport at deviceScaleFactor 2.4). Launch
   Chromium with `--force-device-scale-factor=<dsf>` to get device pixels.
