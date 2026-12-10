@@ -103,6 +103,34 @@ export function passwordProblem(password: string, email = ""): string | null {
   return null;
 }
 
+/** True for http(s)://localhost, 127.0.0.1 or [::1] (any port). */
+export function isLoopbackOrigin(origin: string): boolean {
+  try {
+    return ["localhost", "127.0.0.1", "[::1]"].includes(new URL(origin).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The address an invitation link points to: the one the admin's browser uses
+ * for ARIA, unless that is this computer (localhost) and the build knows the
+ * shared address (NEXT_PUBLIC_APP_URL): a localhost link opens nothing on a
+ * teammate's computer.
+ */
+export function invitationOrigin(browserOrigin: string, configuredUrl: string | undefined): string {
+  if (!isLoopbackOrigin(browserOrigin)) return browserOrigin;
+  try {
+    const configured = new URL((configuredUrl ?? "").trim());
+    if ((configured.protocol === "https:" || configured.protocol === "http:") && !isLoopbackOrigin(configured.origin)) {
+      return configured.origin;
+    }
+  } catch {
+    /* no shared address configured */
+  }
+  return browserOrigin;
+}
+
 /** The invitation link, built by the admin's browser on the address it uses for ARIA. */
 export function invitationLink(origin: string, token: string): string {
   return `${origin.replace(/\/+$/, "")}/auth/invite#token=${encodeURIComponent(token)}`;

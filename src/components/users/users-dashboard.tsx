@@ -43,6 +43,8 @@ import {
   expiresIn,
   filterCounts,
   invitationLink,
+  invitationOrigin,
+  isLoopbackOrigin,
   isSoleAdmin,
   parseQuotaInput,
   quotaMeter,
@@ -993,7 +995,8 @@ function CreateUserModal({
 
 function InvitationLinkModal({ value, days, onClose }: { value: LinkTarget | null; days: number; onClose: () => void }) {
   const { toast } = useToast();
-  const url = value ? invitationLink(window.location.origin, value.token) : "";
+  const origin = invitationOrigin(window.location.origin, process.env.NEXT_PUBLIC_APP_URL);
+  const url = value ? invitationLink(origin, value.token) : "";
   const message = value
     ? [
         `Hello ${value.user.name},`,
@@ -1049,6 +1052,12 @@ function InvitationLinkModal({ value, days, onClose }: { value: LinkTarget | nul
             </div>
             <pre className="whitespace-pre-wrap rounded-xl border border-line bg-surface p-3 text-xs leading-relaxed text-ink-soft">{message}</pre>
           </div>
+          {isLoopbackOrigin(origin) && (
+            <p role="alert" className="rounded-xl border border-warning/30 bg-warning-soft px-3 py-2 text-xs text-ink">
+              This link points to <b>{origin}</b>: it only opens on this computer. Open ARIA on the address your team uses,
+              then make a <b>New link</b>.
+            </p>
+          )}
           <p className="text-xs text-muted">
             Sending it by email from ARIA comes later. Lost the link? Use <b>New link</b> on the user&apos;s row: the old one stops working.
           </p>
