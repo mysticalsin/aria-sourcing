@@ -1,47 +1,60 @@
 ---
 project: MSourcing / ARIA
-shift: 483
+shift: 484
 agent: claude-code
 updated: 2026-12-10
-status: linkedin-reserve-shipped-bench-done
+status: team-poc-hardening-shipped
 ---
 
-# Handoff - Shift 483
+# Handoff - Shift 484
 
 ## Current state
 
-- Branch `mbe-branch`. Shift-483 commits: `cefb8eae` (LinkedIn web search
-  reserve, opt-in cache/tool levers, bench script, Sonnet 5.5 cache read
-  $0.10) and the follow-up commit with the bench verdicts + this baton.
-  Gate green in `aria-gate:local` before each commit (typecheck,
-  typecheck:tests, npm test, real exit codes).
-- :3010 app + agents rebuilt with the reserve (see Done). db untouched, no
-  migration (the reserve lives in `campaign_sourcing_jobs.steps` jsonb).
-- AI cost study (owner 2026-12-10): `.scratch/ai-cost-optimization/spec.md`.
-  Web search is 99.8% of AI spend, $0.40 per run (Sonnet 5.5, ~105k input,
-  ~7k output, 12 searches). 10,000 candidates: ~$200 before the reserve,
-  ~$56 with it counting every valid profile, ~$176 counting role-shown only.
-- Bench spent $5.64 on the :3010 workspace key (owner approved ~$8). Raw
-  results with real people's profiles: `var/bench-web-search/2026-12-10/`
-  (gitignored, local only). The bench called the API directly: its $5.64
-  is NOT in the app's AI ledger / costs page, only on the Anthropic bill.
-- Shift 482 state still true: one LinkedIn draft to a real candidate is in
-  Outreach > Awaiting approval, NOT sent (see 0b).
+- Branch `mbe-branch`, pushed to origin. Shift-484 commits (oldest first):
+  `ae4ed4e3` merge on save conflict + per-browser campaign pick,
+  `e968dcd9` gzip saves / 24 MB ceiling, `25ae8ef9` Anthropic 429/529/503
+  retry, `7c682637` per-person rate limits behind one office address,
+  `47eae55f` invitation links on the shared address, `bdcdb1df` migration
+  0017 (hourly workspace snapshots), `bd7213f9` POC runbook + preflight,
+  `317351c7` README redesign, then this baton.
+- Gate green in `aria-gate:local` (node 22) at `317351c7`: typecheck 0,
+  typecheck:tests 0, npm test 0 (real exit codes). Lint clean on the
+  changed files. `next build` passed in the :3010 image build.
+- :3010 rebuilt from these commits (`aria-odoo-e2e-app:local`), migration
+  0017 applied by a supabase-bootstrap rerun (17 migrations), app + agents
+  restarted, `/api/ready` 200 with `0017_workspace_state_history.sql`.
+  The owner's workspace now gets hourly snapshots on save.
+- Owner ask 2026-12-10: "optimise ARIA so the POC with 8 users runs very
+  well, anticipate usage problems; redo the README in the app's colours on
+  the GitHub branch". Runbook: `docs/runbooks/poc-8-users.md`.
 
 ## Done this shift
 
-- Cost estimate for 10K LinkedIn candidates from the :3010 ledger
-  (`/app/config/ai-usage.json` in `aria-odoo-e2e-app-1`).
-- Reserve (`unified-run.ts` keepRequested, `unified-contract.ts`
-  usableReserve/ReserveHit, repo readReserve/dropOlderReserves): valid
-  profiles beyond a web-search run's number are kept server-side on the
-  step (max 250, 30 days); the next run of the campaign takes them first
-  and pays for no search when they cover its number. Panel line in
-  `campaign-sourcing-panel.tsx`. 3 tests in `tests/unified-sourcing.mts`.
-- Bench (`scripts/bench-web-search.mts`, 4 briefs x 4 variants): prompt
-  caching +12% cost, Haiku 5.5 -62% cost but 10 quotes vs 76 and place
-  stated 10 vs 54, web_search_20260209 +3% and 0 citations. All three
-  rejected; options stay in code, off by default.
+- Found and measured (on :3010, rolled back): the team shares ONE
+  workspace JSON per email domain; a save conflict dropped the local edit;
+  `activeCampaignId` was shared (a teammate's campaign switch moved
+  everyone's); saves refused above 8 MB (~3,000 candidates at 2.6 kB);
+  one save with all triggers = 130 ms at 1,000 candidates, 330 ms at
+  3,000; no retry on Anthropic 429/529; IP-only rate limits on approve,
+  send, revoke, suppress, source, intake; default AI caps $6/day, $30/month
+  (about 15 LinkedIn searches a day for the whole server).
+- `src/lib/workspace-merge.ts` + store wiring: three-way merge (synced base,
+  ours, theirs), per-id entity lists, field-level, deletion wins, tombstones
+  taken whole, string sets; authoritative commits retry 3 times; the merged
+  state is saved again. Campaign pick per browser (localStorage
+  `aria:active-campaign:<workspaceId>`), a pick alone is not saved.
+- Real-browser proof on :3010 (throwaway users alice/bob@poc-merge.test in
+  their own workspace, synthetic seed, deleted after): Bob's stale save got
+  a conflict, merged, saved; both stage edits in the database; Alice's
+  upload was gzip; one history snapshot captured.
+- Retry helper `src/lib/ai/anthropic-retry.ts` on the 4 Anthropic call
+  sites; `SHARED_ADDRESS_TEAM` + `checkUserRateLimit` in rate-limit.ts;
+  `invitationOrigin()` in users/model.ts; migration 0017; preflight
+  `scripts/poc-preflight.mjs`; tests workspace-merge, workspace-save-encoding,
+  anthropic-retry (+ rate-limit, users-admin additions).
+- README rebuilt in the brand (banner + flow PNG rendered from HTML with
+  Carlito and the M mark, `docs/readme/`), six new screenshots from the
+  synthetic demo (`docs/screenshots/`), the four stale November shots removed.
 
 ## Blockers
 
@@ -49,7 +62,31 @@ status: linkedin-reserve-shipped-bench-done
 
 ## Next steps
 
-0. Shift 483 (AI cost):
+0. Shift 484 (team POC):
+   a. Owner: decide the POC AI budget and set it where the POC runs
+      (`.env.app` or `docker-compose.3010.local.yml`): suggested
+      `AI_DAILY_BUDGET_USD=20`, `AI_MONTHLY_BUDGET_USD=300`, the same hard
+      limit on the Anthropic workspace, about $40/month per person on the
+      Users page. :3010 today: daily 20, monthly 30 (default) = blocks a team
+      in a few days. Run `node scripts/poc-preflight.mjs --users 8 ...`.
+   b. Owner/IT: where the POC runs (one HTTPS address for 8 people:
+      `ARIA_APP_URL`; behind a proxy set `TRUSTED_PROXY_HOPS`), plus
+      `GITHUB_TOKEN` and `STACKEXCHANGE_KEY`. Check the Anthropic org's rate
+      limits (input tokens per minute) for 8 people searching together.
+   c. Owner: reload open :3010 tabs once (new client bundle).
+   d. Codex: adversarial review of ae4ed4e3 (merge: deletion-vs-edit, order
+      of additions, tombstones, base tracking after save/pull/conflict,
+      authoritative-commit retry loop), e968dcd9 (gzip route, zip bomb cap),
+      25ae8ef9 (retry statuses, budgets, abort), 7c682637, bdcdb1df (history
+      privileges, erasure wipe, retention).
+   e. Owner/DPO: confirm the 14-day snapshot retention of workspace data
+      (erasure wipes a workspace's snapshots). Drop or shorten it in a new
+      migration if not accepted.
+   f. After the POC: move candidates out of the shared JSON into their own
+      table (the document still grows with every candidate; 24 MB is about
+      9,000). Out of scope for the POC.
+
+0z. Shift 483 (AI cost):
    a. Owner: read `.scratch/ai-cost-optimization/spec.md`; decide what
       "a sourced candidate" means for the company figure (every valid
       profile, ~$56 per 10K, or role-shown only, ~$176 per 10K).
@@ -157,6 +194,17 @@ status: linkedin-reserve-shipped-bench-done
    only); an admin may want to edit a teammate's job title from Users.
 
 ## Decisions made (don't relitigate)
+
+- Agent choices within the owner's 2026-12-10 POC ask (shift 484): on a
+  save conflict the browser merges instead of reloading (same field: ours
+  wins; deletion wins over an edit, with an activity notice); the selected
+  campaign is per browser and never saved alone; save ceiling 24 MB
+  gzip-inflated; Anthropic 429/503/529 retried (never 500, never a broken
+  stream); address-only rate-limit buckets sized x10 for a team with the
+  route's own limit per signed-in person; password sign-in 30/min per
+  address (account limit unchanged); workspace snapshots hourly, 14 days,
+  operator-only, wiped on erasure. Default AI caps NOT changed in code
+  (money is the owner's call).
 
 - Owner 2026-12-10 (shift 483): cut AI cost while keeping sourcing quality;
   approved the reserve + the cache lever and a ~$8 bench. Measured verdicts
@@ -371,6 +419,25 @@ status: linkedin-reserve-shipped-bench-done
   recorded on synthetic demo profiles (owner, 2026-11-02).
 
 ## Watch out
+
+- Store: `syncedBaseRef` must be the exact state the server version holds
+  as this tab shaped it (set on hydrate, successful save = the sent
+  snapshot, pull, conflict = the prepared team version). A new path that
+  installs server state must set it too, or the next merge treats the
+  difference as local edits and can revert teammates' changes.
+- `tests/workspace-runtime-safety.mts` and `tests/live-role-authority.mts`
+  grep store.ts: commitPersisted keeps `let next` and
+  `markRemoteSaveFailed(pending, next)`.
+- `/api/workspace` PUT accepts `Content-Encoding: gzip` only (or none);
+  route files must not export constants (Next route export check).
+- Migration 0017's trigger runs on every workspace_state update (counts
+  tombstones in old and new: O(candidates)). Restoring a snapshot is SQL in
+  the runbook; browsers merge their unsaved edits onto the restored version.
+- Demo-mode screenshots recipe: `git worktree add --detach <scratch>/wt HEAD`
+  (no .env.local there = demo mode), `next dev -p 3020 -H 127.0.0.1` in
+  `aria-gate:local` with `--network host` and the gate node_modules volume,
+  Playwright from `aria-demo:local --network host`; skip the tour, click
+  "Hide this warning" (Chromium), hide `nextjs-portal`.
 
 - Reserve: profiles beyond a run's number are no longer "excluded" (step
   `reserved` count instead). The run keeps role-shown profiles first, so the
