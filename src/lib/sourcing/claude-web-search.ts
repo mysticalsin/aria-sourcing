@@ -1,6 +1,7 @@
 import "server-only";
 import { DEFAULT_MODEL, anthropicHeaders, anthropicSupportsEffort, resolveAiProvider, type AiProviderSettings } from "@/lib/ai/provider";
 import type { AnthropicUsage } from "@/lib/ai/usage";
+import { fetchAnthropicWithRetry } from "@/lib/ai/anthropic-retry";
 import { SOURCING_PROVIDER_HOSTS, sourcingFetch, type ProviderClearance } from "./provider-transport";
 import { webSearchBudget } from "./unified-contract";
 import type { SearchHit } from "./web-leads";
@@ -245,7 +246,8 @@ export async function searchLinkedInWithClaude(clearance: ProviderClearance, key
   for (let round = 0; round < MAX_REQUESTS; round++) {
     let response: Response;
     try {
-      response = await sourcingFetch(clearance, ENDPOINT, { method: "POST", headers: anthropicHeaders(key), signal: request.signal,
+      // Refused for load (429/529/503, not billed): wait and send again.
+      response = await fetchAnthropicWithRetry(() => sourcingFetch(clearance, ENDPOINT, { method: "POST", headers: anthropicHeaders(key), signal: request.signal,
         body: JSON.stringify({
           model: request.model, max_tokens: 16000, system: SYSTEM, messages, stream: true,
           ...(request.cache ? { cache_control: { type: "ephemeral" } } : {}),
@@ -255,7 +257,7 @@ export async function searchLinkedInWithClaude(clearance: ProviderClearance, key
           // 6.5k output tokens): the profiles left unquoted lose their
           // experience, place and role evidence.
           ...(anthropicSupportsEffort(request.model) ? { output_config: { effort: "medium" } } : {}),
-        }) });
+        }) }), { signal: request.signal });
     } catch {
       return { ok: false, reason: "unavailable", status: 0, usage };
     }

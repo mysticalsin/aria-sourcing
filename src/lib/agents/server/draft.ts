@@ -15,6 +15,7 @@ import { buildOutreachPrompt, parseOutreachDraft } from "@/lib/ai/generate";
 import { buildCloudRequest, cloudStopProblem, parseCloudResponse, resolveAiProvider, VAULT_PROVIDER } from "@/lib/ai/provider";
 import { TASK_SYSTEM } from "@/lib/ai/task-system";
 import type { AnthropicUsage } from "@/lib/ai/usage";
+import { fetchAnthropicWithRetry } from "@/lib/ai/anthropic-retry";
 import { aiSpendGate, recordAiSpend, type AiActor } from "@/lib/ai/spend";
 import { resolveWorkspaceVaultSecret } from "@/lib/ai/vault-secret";
 import { candidateDisclosureContextForCampaignLike } from "@/lib/agent-disclosure-policy";
@@ -37,7 +38,11 @@ async function claudeText(workspaceId: string, settings: SystemSettings, prompt:
   if (!key) return null;
   const { url, headers, body } = buildCloudRequest("anthropic", config.model, TASK_SYSTEM.outreach, prompt, key, 2048, undefined, "outreach");
   try {
-    const res = await fetch(url, { method: "POST", headers, body, redirect: "manual", signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+    const signal = AbortSignal.timeout(UPSTREAM_TIMEOUT_MS);
+    const res = await fetchAnthropicWithRetry(
+      () => fetch(url, { method: "POST", headers, body, redirect: "manual", signal }),
+      { signal, totalWaitMs: 25_000 },
+    );
     if (!res.ok) {
       console.error("[agents] outreach draft upstream error", res.status);
       return null;

@@ -5,6 +5,7 @@ import { supabaseEnabled, prodFailClosed, demoLoginEnabled, DEMO_COOKIE_NAME } f
 import { resolveVaultSecret } from "@/lib/ai/vault-secret";
 import type { AnthropicUsage } from "@/lib/ai/usage";
 import { aiSpendGate, recordAiSpend, type AiActor } from "@/lib/ai/spend";
+import { fetchAnthropicWithRetry } from "@/lib/ai/anthropic-retry";
 import { AI_ACTIVITY_IDS } from "@/lib/ai/activities";
 import { resolveProviderEndpoint } from "@/lib/ai/endpoint";
 import { demoAuthConfigured, verifyDemoToken } from "@/lib/demo-auth";
@@ -355,14 +356,20 @@ export async function POST(req: NextRequest) {
     const cloudModel = model ?? DEFAULT_MODEL[slug];
     const { url, headers, body } = buildCloudRequest(slug, cloudModel, system, prompt, key, 2048, endpoint, task);
     try {
-      const upstream = await fetch(url, {
+      const signal = AbortSignal.timeout(UPSTREAM_TIMEOUT_MS);
+      const send = () => fetch(url, {
         method: "POST",
         headers,
         body,
         // SSRF hardening: never auto-follow upstream redirects.
         redirect: "manual",
-        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+        signal,
       });
+      // Anthropic refusals for load (429/529/503) are not billed: wait and
+      // send again within this request's time budget.
+      const upstream = slug === "anthropic"
+        ? await fetchAnthropicWithRetry(send, { signal, maxWaitMs: 8_000, totalWaitMs: 15_000 })
+        : await send();
       if (isRedirectResponse(upstream)) {
         logUpstream("error", "Blocked cloud provider redirect", { provider, status: upstream.status });
         return NextResponse.json({ ok: false, reason: "Upstream redirect blocked (SSRF guard)." });

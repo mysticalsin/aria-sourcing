@@ -26,6 +26,7 @@ import {
 } from "@/lib/ai/provider";
 import type { AiTask } from "@/lib/ai/generate";
 import type { AnthropicUsage } from "@/lib/ai/usage";
+import { fetchAnthropicWithRetry } from "@/lib/ai/anthropic-retry";
 import { aiSpendGate, recordAiSpend, type AiActor } from "@/lib/ai/spend";
 import type { AiActivity } from "@/lib/ai/activities";
 import { resolveProviderEndpoint } from "@/lib/ai/endpoint";
@@ -328,7 +329,9 @@ export async function runAnthropicWithTools(args: {
     try {
       res = await withinDeadline(
         (signal) =>
-          fetch(ANTHROPIC_URL, {
+          // Refused for load (429/529/503, not billed): wait and send again
+          // while the loop's deadline allows.
+          fetchAnthropicWithRetry(() => fetch(ANTHROPIC_URL, {
             method: "POST",
             headers: anthropicHeaders(key),
             // Each round resends tools, system and the whole history. The system
@@ -345,7 +348,7 @@ export async function runAnthropicWithTools(args: {
             }),
             redirect: "manual",
             signal,
-          }),
+          }), { signal, maxWaitMs: 8_000, totalWaitMs: 15_000 }),
         deadlineAt,
       );
     } catch (err) {
