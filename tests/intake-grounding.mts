@@ -171,3 +171,17 @@ test("grounding keeps a skill reworded from the brief's own words and drops an i
   ]);
   assert.deepEqual(grounded.niceToHaveSkills, ["Murex Simulation"]);
 });
+
+test("a salary range written once with k keeps its low end (65-80k)", () => {
+  const source = "Budget 65-80k EUR. Also 70 to 90k for a lead, and 50 à 60 k elsewhere.";
+  const grounded = groundLiveIntakeFields({ salaryMin: 65_000, salaryMax: 80_000 }, source);
+  assert.equal(grounded.salaryMin, 65_000);
+  assert.equal(grounded.salaryMax, 80_000);
+  assert.equal(groundLiveIntakeFields({ salaryMin: 70_000 }, source).salaryMin, 70_000);
+  assert.equal(groundLiveIntakeFields({ salaryMin: 50_000 }, source).salaryMin, 50_000);
+  assert.equal(groundLiveIntakeFields({ salaryMin: 66_000 }, source).salaryMin, undefined);
+
+  const parsed = parseEmailAndJD({ email: "Senior Data Engineer in Paris. Budget 65-80k EUR." });
+  assert.equal(parsed.jobAnalysis.salaryMin, 65_000);
+  assert.equal(parsed.jobAnalysis.salaryMax, 80_000);
+});

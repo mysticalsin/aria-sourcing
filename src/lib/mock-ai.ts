@@ -547,6 +547,8 @@ export function parseEmailAndJD(input: { email: string; jd?: string }): ParsedIn
 
   // Salary
   const salaryNums = [...text.matchAll(/[€$£]?\s?(\d{2,3})\s?k\b/gi)].map((m) => parseInt(m[1], 10) * 1000);
+  // A range written once with k ("65-80k", "65 to 80k"): the low end counts too.
+  for (const m of text.matchAll(/\b(\d{2,3})\s*(?:[-–—]|to|à)\s*\d{2,3}\s?k\b/gi)) salaryNums.push(parseInt(m[1], 10) * 1000);
   const salaryMin = salaryNums.length ? Math.min(...salaryNums) : null;
   const salaryMax = salaryNums.length ? Math.max(...salaryNums) : null;
   const currency = salaryNums.length > 0

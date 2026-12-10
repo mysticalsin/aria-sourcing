@@ -245,7 +245,11 @@ function skillAppearsInSource(value: string | undefined, source: string): boolea
 function numberAppearsInSource(value: number | null | undefined, source: string): boolean {
   if (value == null) return false;
   if (source.includes(String(value))) return true;
-  return value % 1_000 === 0 && new RegExp(`\\b${value / 1_000}\\s*k\\b`, "i").test(source);
+  if (value % 1_000 !== 0) return false;
+  const k = value / 1_000;
+  // "65k", and the low end of a range written once with k: "65-80k", "65 to 80k", "65 à 80 k".
+  return new RegExp(`\\b${k}\\s*k\\b`, "i").test(source) ||
+    new RegExp(`\\b${k}\\s*(?:[-–—]|to|à)\\s*\\d{2,3}\\s*k\\b`, "i").test(source);
 }
 
 export function groundLiveIntakeFields(

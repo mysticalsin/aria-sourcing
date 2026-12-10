@@ -238,7 +238,6 @@ export function CampaignSourcingPanel({ campaignId, open, onClose, onCandidates,
           {area ? area.label : "none. The brief names no place ARIA recognises, so profiles from any country can come back."}
           {onEditBrief && <>{" "}<button type="button" className="font-semibold text-electric underline" onClick={onEditBrief}>Change in the brief</button></>}
         </div>
-        <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={web} onChange={(e) => setWeb(e.target.checked)} />LinkedIn via web search (Claude)</label>
         {web && <><Field label="Reviewed search (made first)" htmlFor={`${idBase}-web`}><Input id={`${idBase}-web`} value={webQuery} maxLength={256} onChange={(e) => setWebQuery(e.target.value)} /></Field>
           {!hasAnthropic && <p className="text-sm text-muted">Add an Anthropic key in <Link className="underline" href="/settings">Settings → AI &amp; Models</Link>, or deselect web search.</p>}
           {plan && <details className="text-sm"><summary className="cursor-pointer font-semibold">Planned searches ({plan.searches.length + plan.jobSeekerSearches.length})</summary>
