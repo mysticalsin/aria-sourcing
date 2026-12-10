@@ -1,63 +1,54 @@
 ---
 project: MSourcing / ARIA
-shift: 481
+shift: 482
 agent: claude-code
-updated: 2026-12-09
-status: audit-limits-closed-session-csp-ratelimit-webhooks
+updated: 2026-12-10
+status: launch-video-rendered
 ---
 
-# Handoff - Shift 481
+# Handoff - Shift 482
 
 ## Current state
 
-- Branch `mbe-branch`. Shift-481 commits on top of `4c49b2a1`:
-  `2b2307c8` shared rate limits + timestamped webhooks, `cf6b4fe3`
-  httpOnly session, `81b4d29c` nonce CSP, `ffe32ec2` docs/CI, then this
-  relay commit; pushed to origin/mbe-branch.
-- Gate green in `aria-gate:local` (node 22) on the final tree:
-  typecheck, typecheck:tests, npm test, lint (0 errors, 6 old warnings).
-  `bash tests/schema-authority-db.sh` green (6 scenarios, new
-  `shared-rate-limits`). Other `tests/*-db.sh` not re-run (no SQL they
-  cover changed).
-- Verified on a throwaway deployment stack (`aria-prodcheck`, removed
-  afterwards): Chromium login, sb-auth-token httpOnly and not in
-  document.cookie, /api/workspace load/save/conflict, cross-origin PUT
-  403, My account password change keeps the session, 21 nonced scripts,
-  0 CSP violations on 6 pages, shared rate limit 429 across 11 addresses
-  and after an app restart, webhook replay 409 / stale 401.
-- :3010 (`aria-odoo-e2e`) rebuilt at d4ad9ec8 (owner ask, 2026-12-09):
-  `up -d --build` with docker-compose.3010.local.yml; migration 0016
-  applied; app, agents, gateway (now the built image), db-init and
-  bootstrap recreated; db, auth, rest untouched. Override flags kept
-  (Odoo, bridge, agents, allowlist, encryption key). Smoke as
-  admin@aria.local, read only: workspace ready (1 campaign, 6 candidates),
-  httpOnly session, nonce CSP, /campaigns /candidates /linkedin
-  /autopilot /settings 200, no CSP violation, no page error. Backup taken
-  first: `backups/aria-3010-before-shift481-20261209-1444.dump`.
-- Next.js 16.5.1 (was 16.4.6), owner ask 2026-12-09; gate green and the
-  deployment image checked in Chromium. :3010 rebuilt on 16.5.1 (backup
-  `backups/aria-3010-before-next165-20261209-1516.dump`), smoke OK. Bundled docs are now under
-  `node_modules/next/dist/docs/app/` (no more `01-app/`).
+- Branch `mbe-branch`. Shift-482 commit `c1f8b3cf` (salary range "65-80k"
+  kept its low end; duplicate LinkedIn checkbox removed from the sourcing
+  panel) + this relay commit. Gate green in `aria-gate:local` before the
+  commit (typecheck, typecheck:tests, npm test).
+- :3010 (`aria-odoo-e2e`) app + agents rebuilt at c1f8b3cf (`build app`,
+  `up -d --no-deps app agents`, override docker-compose.3010.local.yml);
+  db/auth/rest untouched, no migration.
+- :3010 data (owner ask 2026-12-10, launch video): campaigns and sourced
+  candidates wiped (SQL, one transaction: campaigns, candidates, outreach,
+  campaign/sourcing/outreach activities, activeCampaignId,
+  campaign_sourcing_jobs; accounts, settings, integrations, pairing kept).
+  Backup first: `backups/aria-3010-before-video-wipe-20261210-0906.dump`.
+  Then one campaign `camp_1796891668265_senior-data-engineer` (Senior Data
+  Engineer, Paris, hybrid) and one run: LinkedIn 86 found / 20 added / 66
+  excluded, GitHub 20 / 20; extension full reads 12 done, 8 failed
+  ("LinkedIn showed another page (signed out?)"). 40 candidates, 13 at 70+,
+  best 94. AI spend 2026-12-10: $0.43 ($0.42 web-sourcing).
+- **One LinkedIn draft to a real candidate (score 94) is in Outreach >
+  Awaiting approval. It was created for the video and was NOT sent.**
+  Approving it ("Approve & send on LinkedIn" or "Approve selected") sends a
+  real LinkedIn message from the owner's account.
+- Launch video delivered in `var/launch-video/` (gitignored): 2:30 main cut
+  and 60 s LinkedIn cut, 1080p 30 fps (owner: "1080p suffices"; 7 or 3 parallel 4K renders stalled the 7.8 GB OrbStack VM), subtitles burned in + SRT, NOTES.md
+  (every on-screen number and its source), vo-script.txt, source/ scripts.
+  Raw recordings (about 10 GB of frames) stay in the session scratchpad.
 - Open Codex findings unchanged (8).
 
 ## Done this shift
 
-- Owner 2026-12-09: "corrige les limites que tu as évoquées" (the four
-  limits DEPLOYMENT.md listed after shift 480): all four fixed.
-  - CSP: nonce per page request (src/lib/csp.ts, src/proxy.ts), no
-    'unsafe-inline'/'unsafe-eval' for scripts, pages dynamic (root layout
-    `await connection()`), API answers `default-src 'none'`,
-    src/instrumentation-client.ts sets Zod jitless.
-  - Session: httpOnly cookies; no browser Supabase client
-    (client.ts deleted); /api/auth/password, /auth/azure, /api/workspace
-    (+ /version, /seats), /api/auth/me; signout `?scope=global`.
-  - Rate limits: Postgres `rate_limit_hit` (migration 0016), async
-    `checkRateLimit` (51 call sites awaited), hashed buckets, memory
-    fallback on DB error.
-  - Webhooks: `X-Aria-Timestamp` + HMAC over "<ts>.<body>", 5 min
-    tolerance, replay refused 10 min (src/lib/webhook-signature.ts).
-- Shift 480 (same day, earlier): pre-audit pass and deployment stack; see
-  `_relay/archive/` for its baton.
+- Owner 2026-12-10: launch video brief (2:30 + 60 s, real product first, no
+  invented numbers). Recorded with Playwright in `aria-demo:local`
+  (Chromium, `--force-device-scale-factor=2.4` for true 3840x2160 CDP
+  screencast frames; without the flag the screencast is 1600x900), candidate
+  names/photos/long headlines blurred by an injected script, composited
+  frame by frame on a canvas, temp VO with Piper TTS, synthesized music.
+- Bugs found while recording, fixed in c1f8b3cf: brief grounding dropped
+  the low end of "65-80k" (only "65k" matched) so the mock parse gave
+  80k-80k; the sourcing panel rendered the "LinkedIn via web search"
+  checkbox twice. Test added in tests/intake-grounding.mts.
 
 ## Blockers
 
@@ -65,7 +56,16 @@ status: audit-limits-closed-session-csp-ratelimit-webhooks
 
 ## Next steps
 
-0. Shift 481:
+0. Shift 482 (launch video):
+   a. Owner: watch both cuts in `var/launch-video/`; read NOTES.md
+      ("What is real, what is placeholder"): temp synthetic VO, synthesized
+      music, motion graphics in place of filmed people, blurred real
+      candidates (legal/DPO check before publishing).
+   b. Owner: Outreach > the one awaiting draft: Reject it unless he really
+      wants to contact that person.
+   c. Optional: a pro VO read from `vo-script.txt`, then re-mux (audio only:
+      `source/audio/mix.py` with the new VO wavs, same timecodes).
+0b. Shift 481:
    a. Owner: reload open :3010 tabs once (the old browser client is gone);
       sign in again if asked. The extension pairing is unaffected.
    b. Codex: adversarial review of 2b2307c8, cf6b4fe3, 81b4d29c
@@ -73,7 +73,7 @@ status: audit-limits-closed-session-csp-ratelimit-webhooks
       throttling, proxy CSP on every page path, webhook replay window).
    c. Still per process (documented): AI spend ledger, autopilot tick lock.
       One app replica until they move to Postgres.
-0b. Shift 480 (deployment/security), still open:
+0c. Shift 480 (deployment/security), still open:
    a. Watch the first CI run of job "Deployment stack" on GitHub (it builds
       the three images on ubuntu-24.04; the local check ran on OrbStack).
    b. Codex: adversarial review of 632e6f80 and a33a5499
@@ -147,6 +147,13 @@ status: audit-limits-closed-session-csp-ratelimit-webhooks
    only); an admin may want to edit a teammate's job title from Users.
 
 ## Decisions made (don't relitigate)
+
+- Owner 2026-12-10 (shift 482): launch video rules: at least half real
+  ARIA footage, only features that exist, no invented numbers (each number
+  in var/launch-video/NOTES.md with its source). Agent choices: candidates
+  are blurred (real people, no consent); nothing is sent during recording
+  (approve buttons are hovered, never clicked); "in parallel" not claimed
+  for a run (its steps are sequential), the label is "specialized agents".
 
 - Shift 480 design choices (agent, within the owner's 2026-12-09 ask):
   `docker-compose.yml` stays the local demo (sample keys, loopback, mounts
@@ -344,6 +351,18 @@ status: audit-limits-closed-session-csp-ratelimit-webhooks
 
 ## Watch out
 
+- CDP `Page.startScreencast` in headless Chromium sends CSS-pixel frames
+  (1600x900 for a 1600x900 viewport at deviceScaleFactor 2.4). Launch
+  Chromium with `--force-device-scale-factor=<dsf>` to get device pixels.
+- The recorder's privacy blur only knows the campaign's candidates: the run
+  panel's "Why N profiles were left out" list shows excluded people's real
+  names unblurred. Keep it closed in any recording (the video does).
+- Creating a campaign with the same title + hiring manager email opens a
+  "Possible duplicate campaign" dialog (by design); scripts that click
+  "Create campaign" twice hang on it.
+- Opening a LinkedIn candidate's drawer with the extension paired queues a
+  fresh full read; a profile without dated jobs queues a second read of its
+  experience page. 20 profiles took 32 page reads (about 20 s each).
 - Shift 481: the browser has NO Supabase client. New browser data access
   goes through an app route using `sessionClient()` /
   `refuseCrossSiteMutation()` (src/lib/supabase/session-route.ts);
