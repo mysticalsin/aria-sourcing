@@ -8,7 +8,8 @@
    install a deterministic fake clock — no real sleeps, no flakiness.
    ========================================================================== */
 
-import { checkMemoryRateLimit, checkRateLimit, checkSharedRateLimit, clientHop, sharedRateLimitStore, rateLimitKey, tooManyRequests } from "../src/lib/rate-limit";
+import { checkMemoryRateLimit, checkRateLimit, checkSharedRateLimit, checkUserRateLimit, clientHop, sharedRateLimitStore, rateLimitKey, SHARED_ADDRESS_TEAM, tooManyRequests } from "../src/lib/rate-limit";
+import { readFileSync } from "node:fs";
 
 let pass = 0,
   fail = 0;
@@ -149,6 +150,34 @@ try {
       if (saved[name] === undefined) delete process.env[name]; else process.env[name] = saved[name];
     }
   }
+}
+
+/* ---- One office address, eight people (POC, shift 484). ---- */
+{
+  const office = () => new Request("http://localhost/api/outreach/approve", { headers: { "x-forwarded-for": "198.51.100.20" } });
+  const scope = `approve-${crypto.randomUUID()}`;
+  let addressBlocked = 0;
+  let personBlocked = 0;
+  // Eight recruiters behind one NAT each approve 30 selected drafts in the same minute.
+  for (let person = 0; person < 8; person++) {
+    for (let i = 0; i < 30; i++) {
+      const byAddress = await checkRateLimit(rateLimitKey(office(), scope), { windowMs: 60_000, max: 60 * SHARED_ADDRESS_TEAM });
+      if (!byAddress.ok) { addressBlocked++; continue; }
+      const byPerson = await checkUserRateLimit(office(), scope, `user-${person}`, { windowMs: 60_000, max: 60 });
+      if (!byPerson.ok) personBlocked++;
+    }
+  }
+  ok("an office of 8 approving 30 drafts each is never blocked", addressBlocked === 0 && personBlocked === 0);
+  // One person past the route's own limit is held, the others are not.
+  for (let i = 0; i < 40; i++) await checkUserRateLimit(office(), scope, "user-0", { windowMs: 60_000, max: 60 });
+  const heldOne = await checkUserRateLimit(office(), scope, "user-0", { windowMs: 60_000, max: 60 });
+  const freeOther = await checkUserRateLimit(office(), scope, "user-1", { windowMs: 60_000, max: 60 });
+  ok("one person past the route limit is held; a teammate is not", !heldOne.ok && freeOther.ok);
+}
+for (const route of ["outreach/approve", "outreach/revoke", "outreach/send", "compliance/suppress", "source"]) {
+  const source = readFileSync(new URL(`../src/app/api/${route}/route.ts`, import.meta.url), "utf8");
+  ok(`${route}: address bucket sized for a team, per-person limit after sign-in`,
+    source.includes("SHARED_ADDRESS_TEAM") && source.includes("checkUserRateLimit(req,"));
 }
 
 console.log(`RESULT rate-limit: ${pass} passed, ${fail} failed`);

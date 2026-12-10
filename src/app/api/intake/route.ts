@@ -44,16 +44,19 @@ export async function POST(req: NextRequest) {
 
   // Auth-first: gate before parsing or returning anything when a real backend
   // exists. Demo mode is open (pure text parsing of caller-supplied input).
+  let userId: string | null = null;
   if (supabaseEnabled) {
     const supabase = await getServerSupabase();
     const { data } = (await supabase?.auth.getUser()) ?? { data: { user: null } };
     if (!data?.user) {
       return NextResponse.json({ ok: false, error: "Not authenticated." }, { status: 401 });
     }
+    userId = data.user.id;
   }
 
-  // Throttle: parsing runs an LLM-style extraction — cost/abuse-prone. Tight limit.
-  const limit = await checkRateLimit(rateLimitKey(req, "intake"), { windowMs: 60_000, max: 10 });
+  // Throttle: parsing runs an LLM-style extraction — cost/abuse-prone. Tight
+  // limit, per person (a team in one office shares one address).
+  const limit = await checkRateLimit(rateLimitKey(req, "intake", userId), { windowMs: 60_000, max: 10 });
   if (!limit.ok) return tooManyRequests(limit.retryAfterSec);
 
   const validated = await validateBody(req, IntakeSchema, { maxBytes: 64_000 });

@@ -5,7 +5,7 @@ import { supabaseEnabled, prodFailClosed } from "@/lib/supabase/config";
 import { validateBody } from "@/lib/api/validate";
 import { can } from "@/lib/rbac";
 import type { Role } from "@/lib/types";
-import { checkRateLimit, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
+import { checkRateLimit, checkUserRateLimit, rateLimitKey, SHARED_ADDRESS_TEAM, tooManyRequests } from "@/lib/rate-limit";
 import { approvalHash, approvalScopeHash } from "@/lib/outreach-content";
 import { PUBLIC_DEMO_DRY_RUN_DETAIL, publicDemoSideEffectsDisabled } from "@/lib/server/demo-side-effects";
 import { detectInjection, disclosureInternalFromCampaignLike, validateCandidateBoundText } from "@/lib/agent-disclosure-policy";
@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "No backend configured." }, { status: 503 });
   }
 
-  const rl = await checkRateLimit(rateLimitKey(req, "outreach-approve"), { windowMs: 60_000, max: 60 });
+  const rl = await checkRateLimit(rateLimitKey(req, "outreach-approve"), { windowMs: 60_000, max: 60 * SHARED_ADDRESS_TEAM });
   if (!rl.ok) return tooManyRequests(rl.retryAfterSec);
 
   const supabase = await getServerSupabase();
@@ -54,6 +54,8 @@ export async function POST(req: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ ok: false, error: "Not authenticated." }, { status: 401 });
+  const userLimit = await checkUserRateLimit(req, "outreach-approve", user.id, { windowMs: 60_000, max: 60 });
+  if (!userLimit.ok) return tooManyRequests(userLimit.retryAfterSec);
 
   const { data: role } = await supabase.rpc("current_profile_role");
   if (!can(role as Role, "outreach")) {

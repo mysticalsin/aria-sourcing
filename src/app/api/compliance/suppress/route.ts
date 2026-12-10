@@ -4,7 +4,7 @@ import { getServerSupabase, getServiceSupabase } from "@/lib/supabase/server";
 import { supabaseEnabled, prodFailClosed } from "@/lib/supabase/config";
 import { validateBody } from "@/lib/api/validate";
 import { classifySameOriginJsonRequest } from "@/lib/api/same-origin-json";
-import { checkRateLimit, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
+import { checkRateLimit, checkUserRateLimit, rateLimitKey, SHARED_ADDRESS_TEAM, tooManyRequests } from "@/lib/rate-limit";
 import { safeLog } from "@/lib/log-redact";
 import { can } from "@/lib/rbac";
 import type { Role } from "@/lib/types";
@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
   const prodBlock = prodFailClosed();
   if (prodBlock) return prodBlock;
 
-  const rl = await checkRateLimit(rateLimitKey(req, "compliance-suppress"), { windowMs: 60_000, max: 30 });
+  const rl = await checkRateLimit(rateLimitKey(req, "compliance-suppress"), { windowMs: 60_000, max: 30 * SHARED_ADDRESS_TEAM });
   if (!rl.ok) return tooManyRequests(rl.retryAfterSec);
 
   const validated = await validateBody(req, SuppressSchema, { maxBytes: 2_000 });
@@ -72,6 +72,8 @@ export async function POST(req: NextRequest) {
   if (!user) {
     return NextResponse.json({ ok: false, error: "Not authenticated." }, { status: 401 });
   }
+  const userLimit = await checkUserRateLimit(req, "compliance-suppress", user.id, { windowMs: 60_000, max: 30 });
+  if (!userLimit.ok) return tooManyRequests(userLimit.retryAfterSec);
 
   const { data: role } = await supabase.rpc("current_profile_role");
   if (!can(role as Role, "compliance")) {
@@ -121,7 +123,7 @@ export async function DELETE(req: NextRequest) {
   const prodBlock = prodFailClosed();
   if (prodBlock) return prodBlock;
 
-  const rl = await checkRateLimit(rateLimitKey(req, "compliance-suppress"), { windowMs: 60_000, max: 30 });
+  const rl = await checkRateLimit(rateLimitKey(req, "compliance-suppress"), { windowMs: 60_000, max: 30 * SHARED_ADDRESS_TEAM });
   if (!rl.ok) return tooManyRequests(rl.retryAfterSec);
 
   const validated = await validateBody(req, SuppressSchema, { maxBytes: 2_000 });
@@ -145,6 +147,8 @@ export async function DELETE(req: NextRequest) {
   if (!user) {
     return NextResponse.json({ ok: false, error: "Not authenticated." }, { status: 401 });
   }
+  const userLimit = await checkUserRateLimit(req, "compliance-suppress", user.id, { windowMs: 60_000, max: 30 });
+  if (!userLimit.ok) return tooManyRequests(userLimit.retryAfterSec);
 
   const { data: role } = await supabase.rpc("current_profile_role");
   if (!can(role as Role, "compliance")) {

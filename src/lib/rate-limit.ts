@@ -55,6 +55,25 @@ const store: RateLimitStore =
   (globalRef.__msourcingRateLimit = { buckets: new Map(), lastSweep: Date.now() });
 
 /**
+ * Everyone behind one office address (NAT, VPN, a corporate proxy) shares an
+ * address-only bucket. Signed-in routes size that bucket for a team
+ * (route limit x SHARED_ADDRESS_TEAM) and then hold each person to the
+ * route's own limit after sign-in (checkUserRateLimit). Eight recruiters in
+ * one office approving drafts in bulk must not block each other.
+ */
+export const SHARED_ADDRESS_TEAM = 10;
+
+/** The route's own limit for one signed-in person (address kept in the key). */
+export async function checkUserRateLimit(
+  req: Request,
+  scope: string,
+  userId: string,
+  opts: RateLimitOptions,
+): Promise<RateLimitResult> {
+  return checkRateLimit(rateLimitKey(req, `${scope}:user`, userId), opts);
+}
+
+/**
  * Build a stable rate-limit key from the request IP, a logical scope, and an
  * optional user id.
  *

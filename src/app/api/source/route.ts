@@ -7,7 +7,7 @@ import { isSameOriginRequest } from "@/lib/api/same-origin-json";
 import { validateBody } from "@/lib/api/validate";
 import { can } from "@/lib/rbac";
 import type { Role } from "@/lib/types";
-import { checkRateLimit, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
+import { checkRateLimit, checkUserRateLimit, rateLimitKey, SHARED_ADDRESS_TEAM, tooManyRequests } from "@/lib/rate-limit";
 import {
   GITHUB_USERNAME_RE,
   getGithubAuthenticatedUser,
@@ -83,7 +83,7 @@ export async function POST(req: NextRequest) {
   const originBlock = liveOriginDenied(req);
   if (originBlock) return originBlock;
 
-  const rl = await checkRateLimit(rateLimitKey(req, "source"), { windowMs: 60_000, max: 10 });
+  const rl = await checkRateLimit(rateLimitKey(req, "source"), { windowMs: 60_000, max: 10 * SHARED_ADDRESS_TEAM });
   if (!rl.ok) return tooManyRequests(rl.retryAfterSec);
 
   // Live mode: require an authenticated user with the `source` permission. Demo
@@ -95,6 +95,8 @@ export async function POST(req: NextRequest) {
       data: { user },
     } = await supabase.auth.getUser();
     if (!user) return NextResponse.json({ ok: false, error: "Not authenticated." }, { status: 401 });
+    const userLimit = await checkUserRateLimit(req, "source", user.id, { windowMs: 60_000, max: 10 });
+    if (!userLimit.ok) return tooManyRequests(userLimit.retryAfterSec);
     const { data: role } = await supabase.rpc("current_profile_role");
     if (!can(role as Role, "source")) {
       return NextResponse.json({ ok: false, error: "Insufficient permissions." }, { status: 403 });
@@ -204,7 +206,7 @@ export async function GET(req: NextRequest) {
   const demoBlock = publicDemoSourceDenied(req);
   if (demoBlock) return demoBlock;
 
-  const rl = await checkRateLimit(rateLimitKey(req, "source-probe"), { windowMs: 60_000, max: 20 });
+  const rl = await checkRateLimit(rateLimitKey(req, "source-probe"), { windowMs: 60_000, max: 20 * SHARED_ADDRESS_TEAM });
   if (!rl.ok) return tooManyRequests(rl.retryAfterSec);
 
   if (supabaseEnabled) {
@@ -214,6 +216,8 @@ export async function GET(req: NextRequest) {
       data: { user },
     } = await supabase.auth.getUser();
     if (!user) return NextResponse.json({ ok: false, error: "Not authenticated." }, { status: 401 });
+    const userLimit = await checkUserRateLimit(req, "source-probe", user.id, { windowMs: 60_000, max: 20 });
+    if (!userLimit.ok) return tooManyRequests(userLimit.retryAfterSec);
     const { data: role } = await supabase.rpc("current_profile_role");
     if (!can(role as Role, "source")) {
       return NextResponse.json({ ok: false, error: "Insufficient permissions." }, { status: 403 });

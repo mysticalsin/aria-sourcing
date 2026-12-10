@@ -25,7 +25,9 @@ export async function POST(req: NextRequest) {
   const refused = refuseCrossSiteMutation(req);
   if (refused) return refused;
 
-  const byAddress = await checkRateLimit(rateLimitKey(req, "auth-password"), { windowMs: 60_000, max: 10 });
+  // An office signs in from one address (8 people at 9:00, typos included);
+  // guessing is held per account below (10 tries in 15 minutes).
+  const byAddress = await checkRateLimit(rateLimitKey(req, "auth-password"), { windowMs: 60_000, max: 30 });
   if (!byAddress.ok) return tooManyRequests(byAddress.retryAfterSec);
 
   const validated = await validateBody(req, SignInSchema, { maxBytes: 2_000 });

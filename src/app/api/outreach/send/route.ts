@@ -9,7 +9,7 @@ import { supabaseEnabled, prodFailClosed } from "@/lib/supabase/config";
 import { validateBody } from "@/lib/api/validate";
 import type { Role } from "@/lib/types";
 import { can } from "@/lib/rbac";
-import { checkRateLimit, rateLimitKey, tooManyRequests } from "@/lib/rate-limit";
+import { checkRateLimit, checkUserRateLimit, rateLimitKey, SHARED_ADDRESS_TEAM, tooManyRequests } from "@/lib/rate-limit";
 import { safeLog } from "@/lib/log-redact";
 import { gateOutbound } from "@/lib/gate";
 import { getOutboundChannelPolicy } from "@/lib/linkedin-policy";
@@ -56,7 +56,7 @@ export async function POST(req: NextRequest) {
 
   // Rate limit (defence-in-depth) before any work: blunt abuse and runaway send
   // loops on this provider-touching endpoint. Per-IP sliding window.
-  const rl = await checkRateLimit(rateLimitKey(req, "outreach-send"), { windowMs: 60_000, max: 30 });
+  const rl = await checkRateLimit(rateLimitKey(req, "outreach-send"), { windowMs: 60_000, max: 30 * SHARED_ADDRESS_TEAM });
   if (!rl.ok) return tooManyRequests(rl.retryAfterSec);
 
   const validated = await validateBody(req, OutreachSendSchema, { maxBytes: 100_000 });
@@ -106,6 +106,8 @@ export async function POST(req: NextRequest) {
   if (!user) {
     return NextResponse.json({ status: "error", detail: "Not authenticated." }, { status: 401 });
   }
+  const userLimit = await checkUserRateLimit(req, "outreach-send", user.id, { windowMs: 60_000, max: 30 });
+  if (!userLimit.ok) return tooManyRequests(userLimit.retryAfterSec);
   // Authorization: a real send requires the `outreach` permission (viewers are read-only).
   const { data: senderRole } = await supabase.rpc("current_profile_role");
   if (!can(senderRole as Role, "outreach")) {
