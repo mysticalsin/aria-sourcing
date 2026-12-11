@@ -4,7 +4,7 @@ import { buildSeedState } from "../src/lib/seed";
 import type { Candidate } from "../src/lib/types";
 import type { SearchHit } from "../src/lib/sourcing/web-leads";
 import { shortlistIdentity } from "../src/lib/sourcing/shortlist-preview";
-import { campaignSourcingBasis, orderedSteps, jobStatus, publicSourcingJob, SourcePlanSchema, SOURCE_LABELS, type CampaignSourcingJob, type SourceStep } from "../src/lib/sourcing/unified-contract";
+import { campaignSourcingBasis, orderedSteps, jobStatus, publicSourcingJob, SourcePlanSchema, SOURCE_LABELS, usableReserve, RESERVE_MAX, RESERVE_MAX_AGE_DAYS, type CampaignSourcingJob, type SourceStep } from "../src/lib/sourcing/unified-contract";
 import type { UnifiedRunRepository, UnifiedProviders } from "../src/lib/sourcing/unified-run";
 mock.module("server-only", { namedExports: {} });
 const { advanceUnifiedRun } = await import("../src/lib/sourcing/unified-run");
@@ -236,4 +236,45 @@ test("a reserve that falls short joins a paid search; known people and stale pro
   assert.ok(!urls.includes("https://www.linkedin.com/in/hugo-reservist"), "a stale reserve entry is never added");
   assert.ok(!step.reserve!.some((h) => h.url.includes("hugo") || h.url.includes("alba")));
   assert.equal(step.reserve!.length + step.added, 5);
+});
+
+function reserveHit(url: string, foundAt: string): SearchHit & { foundAt: string } {
+  return { title: `${url} - Backend Engineer | LinkedIn`, url, snippet: "Go", foundAt };
+}
+
+test("usableReserve drops malformed, stale, and duplicate entries and caps at RESERVE_MAX", () => {
+  const now = Date.parse("2026-12-11T12:00:00.000Z");
+  const oldest = now - RESERVE_MAX_AGE_DAYS * 86_400_000;
+  const fresh = new Date(now - 86_400_000).toISOString();
+  const onBoundary = new Date(oldest).toISOString();
+  const stale = new Date(oldest - 1).toISOString();
+
+  assert.deepEqual(usableReserve(undefined, now), []);
+  assert.deepEqual(usableReserve(null, now), []);
+  assert.deepEqual(usableReserve({ url: "https://www.linkedin.com/in/not-an-array" }, now), []);
+  assert.deepEqual(usableReserve([], now), []);
+
+  const first = reserveHit("https://www.linkedin.com/in/alba-reservist", fresh);
+  const duplicate = { ...first, title: "Alba later copy" };
+  const kept = usableReserve([
+    null,
+    42,
+    { url: "https://www.linkedin.com/in/no-title", snippet: "Go", foundAt: fresh },
+    { title: "No URL", snippet: "Go", foundAt: fresh },
+    { title: "No snippet", url: "https://www.linkedin.com/in/no-snippet", foundAt: fresh },
+    { title: "Bad date", url: "https://www.linkedin.com/in/bad-date", snippet: "Go", foundAt: "not-a-date" },
+    { title: "Stale", url: "https://www.linkedin.com/in/hugo-reservist", snippet: "Go", foundAt: stale },
+    first,
+    duplicate,
+    reserveHit("https://www.linkedin.com/in/bruno-reservist", onBoundary),
+  ], now);
+  assert.deepEqual(kept.map((h) => h.url), [
+    "https://www.linkedin.com/in/alba-reservist",
+    "https://www.linkedin.com/in/bruno-reservist",
+  ]);
+  assert.equal(kept[0]!.title, first.title, "the first occurrence of a URL is kept");
+
+  const overflow = Array.from({ length: RESERVE_MAX + 1 }, (_, i) =>
+    reserveHit(`https://www.linkedin.com/in/cap-${i}`, fresh));
+  assert.equal(usableReserve(overflow, now).length, RESERVE_MAX);
 });

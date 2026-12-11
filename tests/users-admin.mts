@@ -232,7 +232,12 @@ test("model rules: status, quota input, password, link fragment", () => {
   assert.equal(model.invitationOrigin("https://aria.corp.test", "https://other.corp.test"), "https://aria.corp.test");
   assert.equal(model.invitationOrigin("http://localhost:3010", "http://localhost:3010"), "http://localhost:3010");
   assert.equal(model.invitationOrigin("http://127.0.0.1:3000", undefined), "http://127.0.0.1:3000");
+  assert.equal(model.invitationOrigin("http://[::1]:3010", "https://aria.corp.test"), "https://aria.corp.test");
+  assert.equal(model.invitationOrigin("http://localhost:3010", "https://aria.corp.test/app"), "https://aria.corp.test");
+  assert.equal(model.invitationOrigin("http://localhost:3010", "  https://aria.corp.test  "), "https://aria.corp.test");
+  assert.equal(model.invitationOrigin("http://localhost:3010", "not-a-url"), "http://localhost:3010");
   assert.equal(model.isLoopbackOrigin("http://localhost:3010"), true);
+  assert.equal(model.isLoopbackOrigin("http://[::1]:3010"), true);
   assert.equal(model.isLoopbackOrigin("https://aria.corp.test"), false);
   assert.equal(server.emailDomainAllowed("a@corp.test", "corp.test"), true);
   assert.equal(server.emailDomainAllowed("a@evilcorp.test", "corp.test"), false);
